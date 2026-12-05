@@ -1,0 +1,160 @@
+[app]
+default_model = "qwen3.8:27b"
+max_msg_lines = 25
+history_dir = "~/.local/share/archon/sessions"
+skills_dir = "~/.config/archon/skills"
+auto_compact = false
+auto_compact_threshold = 0.75
+auto_compact_cooldown_turns = 5
+compact_preserve_tool_results = true
+compact_recent_tool_keep = 3
+compact_state_anchor = true
+allow_hidden = false
+enabled_tools = [
+    "ask_user",
+    "browser",
+    "cargo",
+    "create_file",
+    "dotfiles",
+    "edit_file",
+    "fetch_url",
+    "curl",
+    "fs",
+    "git",
+    "github_repo",
+    "knowledge",
+    "memory",
+    "notify",
+    "plan",
+    "process",
+    "read_file",
+    "repo_map",
+    "schedule",
+    "search",
+    "session",
+    "skill",
+    "sqlite",
+    "system",
+    "todo",
+    "workspace_snapshot",
+]
+core_tools = [
+    "ask_user",
+    "read_file",
+    "edit_file",
+    "create_file",
+    "search",
+    "repo_map",
+    "plan",
+]
+max_loaded_tools = 16
+auto_approve = [
+    "load_tools",
+    "read_file",
+    "search",
+    "repo_map",
+    "github_repo:list",
+    "github_repo:read",
+    "github_repo:search",
+    "knowledge:query",
+    "knowledge:list",
+    "workspace_snapshot",
+    "fs:list",
+    "git:status",
+    "git:diff",
+    "git:log",
+    "git:show",
+    "git:blame",
+    "cargo:check",
+    "cargo:clippy",
+    "cargo:test",
+    "cargo:fmt_check",
+    "cargo:metadata",
+    "system:*",
+    "process:list",
+    "process:output",
+    "process:poll",
+    "dotfiles:list",
+    "dotfiles:read",
+    "dotfiles:search",
+    "dotfiles:validate",
+    "dotfiles:status",
+    "dotfiles:diff",
+    "memory:list",
+    "memory:read",
+    "notify",
+    "session:list",
+    "session:search",
+    "session:read",
+    "session:stats",
+    "skill:list",
+    "skill:read",
+    "skill:check",
+    "schedule:list",
+    "schedule:logs",
+    "sqlite:tables",
+    "sqlite:schema",
+    "sqlite:query",
+    "plan:*",
+    "todo:*",
+]
+http_allow_private = false
+read_roots = []
+http_allowed_cidrs = []
+plan_autoloop = false
+plan_autoloop_max_turns = 25
+
+[ui]
+chat_padding_left = 2
+chat_padding_right = 2
+fork_icon_hover_only = true
+
+[dotfiles]
+allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "dunst", "archon", "noctalia"]
+repo_url = "saltchicken/dotfiles.git"
+
+[workspace_snapshot]
+git_root = true
+tree_only = false
+include = ["**/*"]
+exclude = [
+    "target/**",
+    "node_modules/**",
+    "Cargo.lock",
+    "!.gitignore",
+]
+include_in_tree = ["Cargo.lock"]
+file = []
+max_size = 1048576
+max_files = 10000
+
+[browser]
+cdp_port = 9222
+cdp_user_data_dir = "~/.config/chrome-cdp"
+
+[knowledge]
+chunk_chars = 1500
+chunk_overlap = 200
+
+[ollama]
+api_key = ""
+base_url = "http://10.0.0.22:11434"
+chat_timeout = 180
+status_timeout = 2
+
+[gemini]
+api_key = ""
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+chat_timeout = 600
+status_timeout = 5
+
+[[models]]
+name = "qwen3.8:27b"
+context = 192000
+max_tool_output_size = 131072
+
+[[models]]
+name = "gemini-4-hydrogen"
+context = 1048576
+max_tool_output_size = 524288
+

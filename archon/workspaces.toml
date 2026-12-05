@@ -1,0 +1,26 @@
+# Archon per-project workspace configuration
+# Declare project-specific overrides to ~/.config/archon/config.toml here.
+# Directories without a matching entry use the global config.toml defaults.
+#
+# Example:
+# [my-project]
+# workspace = "~/Projects/my-project"
+#
+# [my-project.app]
+# allow_hidden = false
+# enabled_tools = ["read_file", "edit_file", "create_file", "search", "repo_map", "plan"]
+#
+# [my-project.workspace_snapshot]
+# include = ["**/*.rs", "**/*.toml"]
+# exclude = ["target/**", "Cargo.lock"]
+#
+# [[my-project.schedules]]
+# name = "daily-check"
+# on_calendar = "daily"
+# prompt = "Summarize recent changes"
+
+[saltchicken]
+workspace = "/home/saltchicken"
+
+[saltchicken.app]
+enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser"]
