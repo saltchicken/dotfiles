@@ -86,8 +86,8 @@ path = "/usr/share/wallpapers/cachyos-wallpapers/Blue.png"
 
 [theme]
 mode = "dark"
-source = "wallpaper"
-wallpaper_scheme = "m3-tonal-spot"
+source = "custom"
+custom_palette = "SolarizedTeal"
 
     [theme.templates]
     builtin_ids = [ "btop", "gtk3", "gtk4", "kcolorscheme", "kitty", "qt", "alacritty" ]
