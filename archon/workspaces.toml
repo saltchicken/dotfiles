@@ -23,4 +23,4 @@
 workspace = "/home/saltchicken"
 
 [saltchicken.app]
-enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser"]
+enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser", "knowledge"]

@@ -7,9 +7,9 @@ EDITOR       = "gnome-text-editor --new-window"
 CALCULATOR   = "gnome-calculator"
 
 -- Monitors
-MONITOR1 = ""
-MONITOR2 = ""
-MONITOR3 = ""
+MONITOR1 = "DP-1"        -- main ultrawide (center)
+MONITOR2 = "VIRTUAL-1"   -- virtual (right)
+MONITOR3 = "HDMI-A-1"    -- below (left)
 PRIMARY_MONITOR = MONITOR1
 
 -- Workspaces

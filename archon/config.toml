@@ -110,7 +110,7 @@ chat_padding_right = 2
 fork_icon_hover_only = true
 
 [dotfiles]
-allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "dunst", "archon", "noctalia"]
+allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "archon", "noctalia"]
 repo_url = "saltchicken/dotfiles.git"
 
 [workspace_snapshot]

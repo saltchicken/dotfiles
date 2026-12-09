@@ -17,7 +17,6 @@ end
 hl.bind(mainMod .. " + Escape",      hl.dsp.exec_cmd("hyprctl kill"))
 hl.bind(mainMod .. " + Q",           hl.dsp.window.close())
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }))
-hl.bind(mainMod .. " + D",           hl.dsp.window.fullscreen({ mode = 1 }))
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen())
 hl.bind(mainMod .. " + J",           hl.dsp.layout("togglesplit"))
 
@@ -102,27 +101,17 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd(noctCall .. "media previous"), { locke
 hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(noctCall .. "brightness-up"),   { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(noctCall .. "brightness-down"), { locked = true, repeating = true })
 
+-- Monitor power (DPMS)
+hl.bind(mainMod .. " + ALT + 0", hl.dsp.dpms({ action = "toggle", monitor = MONITOR3 }))
+hl.bind(mainMod .. " + ALT + 1", hl.dsp.dpms({ action = "toggle", monitor = MONITOR1 }))
+
 -------------------
 ---- UTILITIES ----
 -------------------
 
--- Screen Capture
-hl.bind(
-    mainMod .. " + P",
-    hl.dsp.exec_cmd(
-        'sh -c \'f="$HOME/Pictures/screenshot-$(date +%F-%H%M%S).png"; grim -g "$(slurp)" "$f" && echo -n "$f" | wl-copy\''
-    )
-)
-
-hl.bind(
-    mainMod .. " + SHIFT + P",
-    hl.dsp.exec_cmd(
-        'sh -c \'f="$HOME/Pictures/screenshot-$(date +%F-%H%M%S).png"; grim -g "$(slurp)" "$f" && wl-copy < "$f"\''
-    )
-)
-
-hl.bind("Print",               hl.dsp.exec_cmd(noctCall .. "screenshot-region"))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(noctCall .. "screenshot-fullscreen"))
+-- Screen Capture (Noctalia built-in)
+hl.bind(mainMod .. " + P",         hl.dsp.exec_cmd(noctCall .. "screenshot-region"))
+hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd(noctCall .. "screenshot-region --save-to-file"))
 hl.bind(mainMod .. " + CTRL + SHIFT + P", hl.dsp.exec_cmd("hyprpicker -a -n"))
 
 -- Theming and Wallpaper
