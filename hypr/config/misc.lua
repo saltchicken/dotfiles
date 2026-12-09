@@ -1,6 +1,14 @@
 hl.config({
-	dwindle = {
-		preserve_split = true,
+	general = {
+		layout = "master",
+	},
+	master = {
+		new_status = "slave",
+		orientation = "center",
+		slave_count_for_center_master = 0,
+		mfact = 0.5,
+		new_on_active = "after",
+		drop_at_cursor = true,
 	},
 	ecosystem = {
 		no_update_news = true,

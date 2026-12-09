@@ -24,3 +24,6 @@ workspace = "/home/saltchicken"
 
 [saltchicken.app]
 enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser", "knowledge"]
+
+[archon]
+workspace = "/home/saltchicken/Desktop/archon"
