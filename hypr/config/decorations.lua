@@ -2,14 +2,13 @@
 
 hl.config({
     general = {
-        gaps_in = 3,
-        gaps_out = 8,
-        border_size = 2,
-        extend_border_grab_area = 10,
-        resize_on_border = true,
+        gaps_in = 0,
+        gaps_out = 0,
+        border_size = 0,
+        resize_on_border = false,
         col = {
-            active_border = BRIGHT_BLK,
-            inactive_border = BRIGHT_BLK,
+            active_border = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 },
+            inactive_border = "rgba(595959aa)",
         },
     },
     group = {
@@ -29,15 +28,14 @@ hl.config({
         },
     },
     decoration = {
-        dim_special = 0.3,
-        rounding = 10,
-        active_opacity = 0.95,
-        inactive_opacity = 0.85,
-        fullscreen_opacity = 1,
+        rounding = 0,
+        active_opacity = 1.0,
+        inactive_opacity = 1.0,
+        shadow = {
+            enabled = false,
+        },
         blur = {
-            size = 5,
-            passes = 4,
-            special = true,
+            enabled = false,
         },
     },
 })

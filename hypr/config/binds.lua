@@ -19,6 +19,9 @@ hl.bind(mainMod .. " + Q",           hl.dsp.window.close())
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen())
 
+-- False Fullscreen state
+hl.bind(mainMod .. " + SHIFT + F",   hl.dsp.window.fullscreen_state({ internal = 0, client = 2, action = "toggle" }))
+
 -- Master layout controls
 hl.bind(mainMod .. " + M",          hl.dsp.layout("swapwithmaster"))
 hl.bind(mainMod .. " + O",          hl.dsp.layout("orientationcycle right center"))
