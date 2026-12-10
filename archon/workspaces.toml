@@ -27,3 +27,6 @@ enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser", "knowle
 
 [archon]
 workspace = "/home/saltchicken/Desktop/archon"
+
+[tesseract]
+workspace = "/home/saltchicken/Desktop/tesseract"

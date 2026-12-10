@@ -37,6 +37,7 @@ enabled_tools = [
     "system",
     "todo",
     "workspace_snapshot",
+    "review_verdict",
 ]
 core_tools = [
     "ask_user",
@@ -65,11 +66,13 @@ auto_approve = [
     "git:log",
     "git:show",
     "git:blame",
+    "git:branch",
     "cargo:check",
     "cargo:clippy",
     "cargo:test",
     "cargo:fmt_check",
     "cargo:metadata",
+    "cargo:build",
     "system:*",
     "process:list",
     "process:output",
@@ -97,11 +100,13 @@ auto_approve = [
     "sqlite:query",
     "plan:*",
     "todo:*",
+    "review_verdict",
+    "knowledge:add",
 ]
 http_allow_private = false
 read_roots = []
 http_allowed_cidrs = []
-plan_autoloop = false
+plan_autoloop = true
 plan_autoloop_max_turns = 25
 
 [ui]
@@ -158,3 +163,12 @@ name = "gemini-4-hydrogen"
 context = 1048576
 max_tool_output_size = 524288
 
+[[models]]
+name = "gemini-4-neon"
+context = 1048576
+max_tool_output_size = 2097152
+
+[[models]]
+name = "gemini-4-carbon"
+context = 1048576
+max_tool_output_size = 2097152
