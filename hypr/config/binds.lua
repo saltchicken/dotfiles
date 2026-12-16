@@ -17,7 +17,7 @@ end
 hl.bind(mainMod .. " + Escape",      hl.dsp.exec_cmd("hyprctl kill"))
 hl.bind(mainMod .. " + Q",           hl.dsp.window.close())
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.window.float({ action = "toggle" }))
-hl.bind(mainMod .. " + F",           hl.dsp.window.fullscreen())
+hl.bind(mainMod .. " + F",           hl.dsp.layout("swapwithmaster"))
 
 -- False Fullscreen state
 hl.bind(mainMod .. " + SHIFT + F",   hl.dsp.window.fullscreen_state({ internal = 0, client = 2, action = "toggle" }))
