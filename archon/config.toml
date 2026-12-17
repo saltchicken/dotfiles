@@ -43,6 +43,7 @@ enabled_tools = [
     "session",
     "skill",
     "sqlite",
+    "subagent",
     "system",
     "todo",
     "review_verdict",
@@ -109,6 +110,7 @@ auto_approve = [
     "todo:*",
     "review_verdict",
     "knowledge:add",
+    "subagent",
 ]
 http_allow_private = false
 read_roots = ["~/.local/share/archon"]
@@ -116,12 +118,32 @@ http_allowed_cidrs = []
 plan_autoloop = true
 plan_autoloop_max_turns = 25
 
+[app.subagents]
+enabled = true
+model = "qwen3.8:27b"
+max_turns = 8
+allowed_tools = [
+    "search",
+    "read_file",
+    "repo_map",
+    "fetch_url",
+    "knowledge:query",
+    "knowledge:list",
+    "git:status",
+    "git:diff",
+    "git:log",
+    "git:show",
+    "git:blame",
+    "git:branch",
+]
+
 [ui]
 chat_padding_left = 2
 chat_padding_right = 2
 fork_icon_hover_only = true
 
 [voice]
+engine = "whisper"
 auto_stop = true
 auto_stop_delay_secs = 3
 
