@@ -16,8 +16,8 @@ local function copy_song()
     end
     local dest = dest_dir .. filename
 
-    os.execute('mkdir -p "' .. dest_dir .. '"')
-    local ok = os.execute(string.format('cp "%s" "%s"', path, dest))
+    mp.command('run mkdir -p "' .. dest_dir .. '"')
+    local ok = mp.command('run cp "' .. path .. '" "' .. dest .. '"')
 
     if ok then
         mp.osd_message("Copied to " .. dest)
@@ -27,4 +27,4 @@ local function copy_song()
     end
 end
 
-mp.add_key_binding("Ctrl+Shift+m", "copy_song", copy_song)
+mp.add_key_binding("F9", "copy_song", copy_song)
