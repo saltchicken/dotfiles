@@ -1,0 +1,11 @@
+#!/bin/sh
+# Toggle archon-voice dictation.
+#   - If an archon-voice instance is already running, cancel it (SIGTERM ->
+#     the sidecar's signal handler releases the mic and discards any
+#     in-progress utterance).
+#   - Otherwise, start a fresh one-shot dictation session.
+if pgrep -x archon-voice >/dev/null 2>&1; then
+	pkill -TERM -x archon-voice
+else
+	exec archon-voice --inject --submit --notify
+fi
