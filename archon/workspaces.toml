@@ -10,11 +10,6 @@
 # allow_hidden = false
 # enabled_tools = ["read_file", "edit_file", "create_file", "search", "repo_map", "plan"]
 # exclude = ["target/**", "Cargo.lock"]
-#
-# [[my-project.schedules]]
-# name = "daily-check"
-# on_calendar = "daily"
-# prompt = "Summarize recent changes"
 
 [saltchicken]
 workspace = "/home/saltchicken"
@@ -63,3 +58,18 @@ workspace = "/home/saltchicken/Desktop/mystic_forest"
 
 [aether]
 workspace = "/home/saltchicken/Desktop/aether"
+
+[schwab]
+workspace = "/home/saltchicken/Desktop/schwab"
+
+[noctalia-agent]
+workspace = "/home/saltchicken/Desktop/noctalia-agent"
+
+[archon-ui]
+workspace = "/home/saltchicken/Desktop/noctalia-agent/archon-ui"
+
+[term-pixel]
+workspace = "/home/saltchicken/Desktop/term-pixel"
+
+[resurrect_postgresql]
+workspace = "/home/saltchicken/Documents/resurrect_postgresql"

@@ -160,7 +160,3 @@ hl.bind(mainMod .. " + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
 -- Special workspace (scratchpad)
 hl.bind(mainMod .. " + D", hl.dsp.workspace.toggle_special("magic"))
 hl.bind(mainMod .. " + SHIFT + D", hl.dsp.window.move({ workspace = "special:magic" }))
-
-hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("sh /home/saltchicken/.config/hypr/scripts/archon-voice-toggle"), {
-	description = "Toggle voice dictation (start / cancel)",
-})

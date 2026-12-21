@@ -12,6 +12,11 @@ hl.window_rule({
     pin               = true,
 })
 
+-- Archon image viewer: float the mpv window Archon launches to show generated
+-- images. Matched by the unique window title Archon sets via `--title` (see
+-- src/ui/open.rs), since mpv's class is always "mpv" and would over-match.
+hl.window_rule({ match = { title = ".*Archon Image Viewer.*" }, float = true })
+
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
 local gamingWorkspace = "name:gaming"

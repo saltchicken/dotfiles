@@ -15,6 +15,8 @@ exclude = [
     "target/**",
     "node_modules/**",
     "Cargo.lock",
+    ".luarocks/**",
+    "lua_modules/**",
     "!.gitignore",
 ]
 max_size = 1048576
@@ -23,6 +25,7 @@ enabled_tools = [
     "ask_user",
     "browser",
     "cargo",
+    "image_gen",
     "create_file",
     "dotfiles",
     "edit_file",
@@ -32,13 +35,13 @@ enabled_tools = [
     "git",
     "github_repo",
     "knowledge",
+    "lua",
     "memory",
     "notify",
     "plan",
-    "process",
+    "process_monitor",
     "read_file",
     "repo_map",
-    "schedule",
     "search",
     "session",
     "skill",
@@ -56,6 +59,7 @@ core_tools = [
     "search",
     "repo_map",
     "plan",
+    "knowledge",
 ]
 max_loaded_tools = 16
 auto_approve = [
@@ -67,7 +71,6 @@ auto_approve = [
     "github_repo:read",
     "github_repo:search",
     "knowledge:query",
-    "knowledge:list",
     "fs:list",
     "git:status",
     "git:diff",
@@ -81,10 +84,14 @@ auto_approve = [
     "cargo:fmt_check",
     "cargo:metadata",
     "cargo:build",
+    "lua:lint",
+    "lua:fmt_check",
+    "lua:test",
+    "lua:rocks_list",
     "system:*",
-    "process:list",
-    "process:output",
-    "process:poll",
+    "process_monitor:list",
+    "process_monitor:output",
+    "process_monitor:poll",
     "dotfiles:list",
     "dotfiles:read",
     "dotfiles:search",
@@ -101,8 +108,6 @@ auto_approve = [
     "skill:list",
     "skill:read",
     "skill:check",
-    "schedule:list",
-    "schedule:logs",
     "sqlite:tables",
     "sqlite:schema",
     "sqlite:query",
@@ -113,8 +118,8 @@ auto_approve = [
     "subagent",
 ]
 http_allow_private = false
-read_roots = ["~/.local/share/archon"]
-http_allowed_cidrs = []
+read_roots = ["~/.local/share/archon", "/tmp", "~/ComfyUI-Installs", "~/ComfyUI-Shared"]
+http_allowed_cidrs = ["127.0.0.1/32", "::1/128"]
 plan_autoloop = true
 plan_autoloop_max_turns = 25
 
@@ -128,7 +133,6 @@ allowed_tools = [
     "repo_map",
     "fetch_url",
     "knowledge:query",
-    "knowledge:list",
     "git:status",
     "git:diff",
     "git:log",
@@ -155,6 +159,15 @@ repo_url = "saltchicken/dotfiles.git"
 cdp_port = 9222
 cdp_user_data_dir = "~/.config/chrome-cdp"
 
+[comfyui]
+server_url = "https://9l8rj4bjoqnrzc-8188.proxy.runpod.net"
+# Leave blank to read COMFYUI_PASSWORD (or COMFYUI_API_KEY) from ~/.config/archon/.env
+api_key = ""
+allow_private = false
+request_timeout_secs = 60
+poll_timeout_secs = 300
+poll_interval_ms = 1500
+
 [knowledge]
 chunk_chars = 1500
 chunk_overlap = 200
@@ -173,18 +186,55 @@ status_timeout = 5
 
 [[models]]
 name = "qwen3.8:27b"
+provider = "ollama"
 context = 192000
 max_tool_output_size = 131072
 
 [[models]]
 name = "qwen-pi"
 api_model = "logicbeat/Qwen3.8-27B-pi-mtp:latest"
+provider = "ollama"
 context = 192000
 max_tool_output_size = 131072
-think = "medium"
+
+[[models]]
+name = "qwen-thinkingcap"
+api_model = "hf.co/bottlecapai/ThinkingCap-Qwen3.8-27B-GGUF:Q4_K_M"
+provider = "ollama"
+context = 192000
+max_tool_output_size = 131072
+
+[[models]]
+name = "qwen-swift"
+api_model = "hf.co/ukisai/Swift-1.5-Qwen3.8-27B-GGUF:Q4_K_M"
+provider = "ollama"
+context = 192000
+max_tool_output_size = 131072
+
+[[models]]
+name = "qwen-orcarouter-uncensored"
+api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+provider = "ollama"
+context = 192000
+max_tool_output_size = 131072
+
+[[models]]
+name = "qwen-hauhau-aggressive-uncensored"
+api_model = "tinyrick/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q4_K_P"
+provider = "ollama"
+context = 192000
+max_tool_output_size = 131072
+
+[[models]]
+name = "gemma4:26b"
+api_model = "gemma4:26b"
+provider = "ollama"
+context = 192000
+max_tool_output_size = 131072
 
 [[models]]
 name = "gemini-4-helium"
+provider = "gemini"
 context = 1048576
 max_tool_output_size = 524288
 cost_per_million_input = 1.50
@@ -192,6 +242,7 @@ cost_per_million_output = 7.50
 
 [[models]]
 name = "gemini-4-neon"
+provider = "gemini"
 context = 1048576
 max_tool_output_size = 2097152
 cost_per_million_input = 3.00
@@ -199,6 +250,7 @@ cost_per_million_output = 15.00
 
 [[models]]
 name = "gemini-4-carbon"
+provider = "gemini"
 context = 1048576
 max_tool_output_size = 2097152
 cost_per_million_input = 4.00

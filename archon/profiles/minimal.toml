@@ -1,0 +1,3 @@
+[app]
+enabled_tools = ["dotfiles", "system"]
+core_tools    = ["dotfiles", "system"]
