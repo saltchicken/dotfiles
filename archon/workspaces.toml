@@ -9,67 +9,7 @@
 # [my-project.app]
 # allow_hidden = false
 # enabled_tools = ["read_file", "edit_file", "create_file", "search", "repo_map", "plan"]
-# exclude = ["target/**", "Cargo.lock"]
-
-[saltchicken]
-workspace = "/home/saltchicken"
-
-[saltchicken.app]
-enabled_tools = ["dotfiles", "git", "github_repo", "session", "browser", "knowledge"]
+# exclude = ["target/**", "Cargo.lock", "!.gitignore"]
 
 [archon]
 workspace = "/home/saltchicken/Desktop/archon"
-
-[archon.app]
-exclude = ["target/**", "Cargo.lock", "TODO.txt"]
-
-[tesseract]
-workspace = "/home/saltchicken/Desktop/tesseract"
-
-[Videos]
-workspace = "/home/saltchicken/Videos"
-
-[polytopia]
-workspace = "/home/saltchicken/Desktop/polytopia"
-
-[wgpu-playground]
-workspace = "/home/saltchicken/Desktop/wgpu-playground"
-
-[pyrunner]
-workspace = "/home/saltchicken/Desktop/pyrunner"
-
-[cool_stuff]
-workspace = "/home/saltchicken/Desktop/cool_stuff"
-
-[sketchlayer]
-workspace = "/home/saltchicken/Desktop/sketchlayer"
-
-[cool-terminal]
-workspace = "/tmp/archon-scratch-37210/cool-terminal"
-
-[lissajous]
-workspace = "/home/saltchicken/Desktop/lissajous"
-
-[voice-to-text]
-workspace = "/home/saltchicken/Desktop/voice-to-text"
-
-[mystic_forest]
-workspace = "/home/saltchicken/Desktop/mystic_forest"
-
-[aether]
-workspace = "/home/saltchicken/Desktop/aether"
-
-[schwab]
-workspace = "/home/saltchicken/Desktop/schwab"
-
-[noctalia-agent]
-workspace = "/home/saltchicken/Desktop/noctalia-agent"
-
-[archon-ui]
-workspace = "/home/saltchicken/Desktop/noctalia-agent/archon-ui"
-
-[term-pixel]
-workspace = "/home/saltchicken/Desktop/term-pixel"
-
-[resurrect_postgresql]
-workspace = "/home/saltchicken/Documents/resurrect_postgresql"

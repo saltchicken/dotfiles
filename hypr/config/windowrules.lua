@@ -12,11 +12,6 @@ hl.window_rule({
     pin               = true,
 })
 
--- Archon image viewer: float the mpv window Archon launches to show generated
--- images. Matched by the unique window title Archon sets via `--title` (see
--- src/ui/open.rs), since mpv's class is always "mpv" and would over-match.
-hl.window_rule({ match = { title = ".*Archon Image Viewer.*" }, float = true })
-
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
 local gamingWorkspace = "name:gaming"
@@ -51,7 +46,6 @@ hl.window_rule({
 })
 
 -- Apps
-hl.window_rule({ match = { class = "^(kitty)$" }, float = true, size = { "1920", "1080" } })
 hl.window_rule({ match = { class = "^(.*\\.exe)$", float = true }, monitor = PRIMARY_MONITOR, center = true, fullscreen_state = 0 })
 hl.window_rule({ match = { class = "^(.*[Ll]auncher.*)$" }, float = true, monitor = PRIMARY_MONITOR })
 hl.window_rule({ match = { class = "^(vesktop|discord)$" }, monitor = PRIMARY_MONITOR })
@@ -60,15 +54,17 @@ hl.window_rule({ match = { class = "^(org\\.kde\\.keditfiletype)$" }, float = tr
 hl.window_rule({ match = { class = "^(org\\.kde\\.ark)$" }, size = { "max(monitor_w, monitor_h)*0.40", "min(monitor_w, monitor_h)*0.40" } })
 hl.window_rule({ match = { class = "^(.*swash)$", title = "^(Swash)$" }, min_size = { "max(monitor_w, monitor_h)*0.35", "min(monitor_w, monitor_h)*0.35" }, float = true })
 hl.window_rule({ match = { class = "^(dev\\.)?(noctalia\\.Noctalia(\\.Settings)?)$" }, float = true, size = { "monitor_w*0.70", "monitor_h*0.70" } })
-hl.window_rule({ match = { class = "^(com\\.github\\.minimal_sketch)$" }, monitor = MONITOR3 })
 hl.window_rule({
     match = {
         class = "^(org\\.kde\\.dolphin)$",
         title = "negative:^(Moving.*|Create New.*|Extract.*|Compress.*|Copying.*|Progress.*|Configure.*|Properties.*|Choose\\sApplication.*)$",
     },
-    float  = true,
-    size   = { "1920", "1080" },
-    center = true,
+    float = true,
+    size = { "max(monitor_w, monitor_h)*0.50", "min(monitor_w, monitor_h)*0.55" },
+    move = {
+        "max(20, min(cursor_x - (window_w*0.50), monitor_w - window_w + 20))", -- X axis clamping
+        "max(20, min(cursor_y - 50, monitor_h - window_h + 20))" -- Y axis clamping
+    },
 })
 
 -- Opacity Overrides

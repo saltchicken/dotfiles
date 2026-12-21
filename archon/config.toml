@@ -4,12 +4,13 @@ max_msg_lines = 25
 history_dir = "~/.local/share/archon/sessions"
 skills_dir = "~/.config/archon/skills"
 auto_compact = true
-auto_compact_threshold = 0.65
-auto_compact_cooldown_turns = 2
+auto_compact_threshold = 0.75
+auto_compact_cooldown_turns = 5
 compact_preserve_tool_results = true
 compact_recent_tool_keep = 3
 compact_state_anchor = true
-allow_hidden = true
+auto_compact_snapshot = true
+allow_hidden = false
 git_root = true
 exclude = [
     "target/**",
@@ -25,7 +26,6 @@ enabled_tools = [
     "ask_user",
     "browser",
     "cargo",
-    "image_gen",
     "create_file",
     "dotfiles",
     "edit_file",
@@ -34,6 +34,8 @@ enabled_tools = [
     "fs",
     "git",
     "github_repo",
+    "github_issues",
+    "image_gen",
     "knowledge",
     "lua",
     "memory",
@@ -42,6 +44,7 @@ enabled_tools = [
     "process_monitor",
     "read_file",
     "repo_map",
+    "review_verdict",
     "search",
     "session",
     "skill",
@@ -49,7 +52,6 @@ enabled_tools = [
     "subagent",
     "system",
     "todo",
-    "review_verdict",
 ]
 core_tools = [
     "ask_user",
@@ -59,7 +61,6 @@ core_tools = [
     "search",
     "repo_map",
     "plan",
-    "knowledge",
 ]
 max_loaded_tools = 16
 auto_approve = [
@@ -71,6 +72,8 @@ auto_approve = [
     "github_repo:read",
     "github_repo:search",
     "knowledge:query",
+    "knowledge:list",
+    "knowledge:add",
     "fs:list",
     "git:status",
     "git:diff",
@@ -114,18 +117,20 @@ auto_approve = [
     "plan:*",
     "todo:*",
     "review_verdict",
-    "knowledge:add",
     "subagent",
 ]
+auto_approve_all = false
 http_allow_private = false
-read_roots = ["~/.local/share/archon", "/tmp", "~/ComfyUI-Installs", "~/ComfyUI-Shared"]
-http_allowed_cidrs = ["127.0.0.1/32", "::1/128"]
+read_roots = []
+http_allowed_cidrs = []
 plan_autoloop = true
 plan_autoloop_max_turns = 25
+workflow_max_iterations = 5
+plan_show_all = false
+memory_include_date = true
 
 [app.subagents]
 enabled = true
-model = "qwen3.8:27b"
 max_turns = 8
 allowed_tools = [
     "search",
@@ -133,6 +138,7 @@ allowed_tools = [
     "repo_map",
     "fetch_url",
     "knowledge:query",
+    "knowledge:list",
     "git:status",
     "git:diff",
     "git:log",
@@ -146,13 +152,8 @@ chat_padding_left = 2
 chat_padding_right = 2
 fork_icon_hover_only = true
 
-[voice]
-engine = "whisper"
-auto_stop = true
-auto_stop_delay_secs = 3
-
 [dotfiles]
-allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "archon", "noctalia"]
+allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia"]
 repo_url = "saltchicken/dotfiles.git"
 
 [browser]
@@ -160,21 +161,36 @@ cdp_port = 9222
 cdp_user_data_dir = "~/.config/chrome-cdp"
 
 [comfyui]
-server_url = "https://9l8rj4bjoqnrzc-8188.proxy.runpod.net"
-# Leave blank to read COMFYUI_PASSWORD (or COMFYUI_API_KEY) from ~/.config/archon/.env
+server_url = "http://localhost:8188"
 api_key = ""
 allow_private = false
-request_timeout_secs = 60
-poll_timeout_secs = 300
-poll_interval_ms = 1500
+request_timeout_secs = 30
+poll_timeout_secs = 180
+poll_interval_ms = 1000
 
 [knowledge]
+db_path = "~/.local/share/archon/knowledge.db"
 chunk_chars = 1500
 chunk_overlap = 200
+prompt_collections = true
+tool_knowledge = true
+
+[knowledge.tools]
+
+[process_runner]
+allowed_commands = []
+denied_commands = []
+default_timeout_secs = 60
+max_timeout_secs = 300
+
+[ipc]
+enabled = false
+host = "127.0.0.1"
+port = 47810
 
 [ollama]
 api_key = ""
-base_url = "http://10.0.0.22:11434"
+base_url = "http://localhost:11434"
 chat_timeout = 180
 status_timeout = 2
 
@@ -186,72 +202,10 @@ status_timeout = 5
 
 [[models]]
 name = "qwen3.8:27b"
-provider = "ollama"
-context = 192000
+context = 32768
 max_tool_output_size = 131072
 
 [[models]]
-name = "qwen-pi"
-api_model = "logicbeat/Qwen3.8-27B-pi-mtp:latest"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "qwen-thinkingcap"
-api_model = "hf.co/bottlecapai/ThinkingCap-Qwen3.8-27B-GGUF:Q4_K_M"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "qwen-swift"
-api_model = "hf.co/ukisai/Swift-1.5-Qwen3.8-27B-GGUF:Q4_K_M"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "qwen-orcarouter-uncensored"
-api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "qwen-hauhau-aggressive-uncensored"
-api_model = "tinyrick/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q4_K_P"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "gemma4:26b"
-api_model = "gemma4:26b"
-provider = "ollama"
-context = 192000
-max_tool_output_size = 131072
-
-[[models]]
-name = "gemini-4-helium"
-provider = "gemini"
+name = "gemini-4-hydrogen"
 context = 1048576
 max_tool_output_size = 524288
-cost_per_million_input = 1.50
-cost_per_million_output = 7.50
-
-[[models]]
-name = "gemini-4-neon"
-provider = "gemini"
-context = 1048576
-max_tool_output_size = 2097152
-cost_per_million_input = 3.00
-cost_per_million_output = 15.00
-
-[[models]]
-name = "gemini-4-carbon"
-provider = "gemini"
-context = 1048576
-max_tool_output_size = 2097152
-cost_per_million_input = 4.00
-cost_per_million_output = 20.00

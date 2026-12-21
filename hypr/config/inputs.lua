@@ -11,12 +11,6 @@ hl.config({
     -- },
 })
 
--- Wacom Cintiq 16: map pen input to the Cintiq display
-hl.device({
-    name   = "wacom-cintiq-16-pen",
-    output = MONITOR3,
-})
-
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = 3, direction = "down",       action = "close" })
 hl.gesture({ fingers = 3, direction = "up",         action = "fullscreen" })
