@@ -3,6 +3,8 @@ ui_scale = 1.20
 
 [bar.default]
 position = "bottom"
+auto_hide = true
+reserve_space = false
 center = [ "workspaces", "spacer_1" ]
 concave_edge_corners = true
 end = [ "media", "spacer_1", "tray", "notifications", "network", "volume", "session" ]
