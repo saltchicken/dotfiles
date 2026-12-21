@@ -13,3 +13,6 @@
 
 [archon]
 workspace = "/home/saltchicken/Desktop/archon"
+
+[saltchicken]
+workspace = "/home/saltchicken"

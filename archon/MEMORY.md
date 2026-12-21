@@ -1,0 +1,2 @@
+- The user is running CachyOS.
+- The user has the Fish shell.

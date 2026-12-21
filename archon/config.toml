@@ -190,7 +190,7 @@ port = 47810
 
 [ollama]
 api_key = ""
-base_url = "http://localhost:11434"
+base_url = "http://localhost:11435"
 chat_timeout = 180
 status_timeout = 2
 
@@ -206,6 +206,17 @@ context = 131072
 max_tool_output_size = 131072
 
 [[models]]
-name = "gemini-4-hydrogen"
+name = "gemini-4-helium"
+provider = "gemini"
 context = 1048576
 max_tool_output_size = 524288
+cost_per_million_input = 1.50
+cost_per_million_output = 7.50
+
+[[models]]
+name = "gemini-4-neon"
+provider = "gemini"
+context = 1048576
+max_tool_output_size = 2097152
+cost_per_million_input = 3.00
+cost_per_million_output = 15.00
