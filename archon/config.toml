@@ -153,7 +153,7 @@ chat_padding_right = 2
 fork_icon_hover_only = true
 
 [dotfiles]
-allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia"]
+allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia", "nvim"]
 repo_url = "saltchicken/dotfiles.git"
 
 [browser]
@@ -202,7 +202,7 @@ status_timeout = 5
 
 [[models]]
 name = "qwen3.8:27b"
-context = 32768
+context = 131072
 max_tool_output_size = 131072
 
 [[models]]

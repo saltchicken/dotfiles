@@ -12,6 +12,11 @@ hl.window_rule({
     pin               = true,
 })
 
+-- Archon image viewer: float the mpv window Archon launches to show generated
+-- images. Matched by the unique window title Archon sets via `--title` (see
+-- src/ui/open.rs), since mpv's class is always "mpv" and would over-match.
+hl.window_rule({ match = { title = ".*Archon Image Viewer.*" }, float = true })
+
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
 local gamingWorkspace = "name:gaming"
@@ -46,6 +51,7 @@ hl.window_rule({
 })
 
 -- Apps
+hl.window_rule({ match = { class = "^(kitty)$" }, float = true, size = { "1920", "1080" } })
 hl.window_rule({ match = { class = "^(.*\\.exe)$", float = true }, monitor = PRIMARY_MONITOR, center = true, fullscreen_state = 0 })
 hl.window_rule({ match = { class = "^(.*[Ll]auncher.*)$" }, float = true, monitor = PRIMARY_MONITOR })
 hl.window_rule({ match = { class = "^(vesktop|discord)$" }, monitor = PRIMARY_MONITOR })
@@ -59,12 +65,9 @@ hl.window_rule({
         class = "^(org\\.kde\\.dolphin)$",
         title = "negative:^(Moving.*|Create New.*|Extract.*|Compress.*|Copying.*|Progress.*|Configure.*|Properties.*|Choose\\sApplication.*)$",
     },
-    float = true,
-    size = { "max(monitor_w, monitor_h)*0.50", "min(monitor_w, monitor_h)*0.55" },
-    move = {
-        "max(20, min(cursor_x - (window_w*0.50), monitor_w - window_w + 20))", -- X axis clamping
-        "max(20, min(cursor_y - 50, monitor_h - window_h + 20))" -- Y axis clamping
-    },
+    float  = true,
+    size   = { "1920", "1080" },
+    center = true,
 })
 
 -- Opacity Overrides
