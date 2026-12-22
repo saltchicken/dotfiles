@@ -153,7 +153,7 @@ chat_padding_right = 2
 fork_icon_hover_only = true
 
 [dotfiles]
-allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia", "nvim"]
+allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia", "nvim", "mpv"]
 repo_url = "saltchicken/dotfiles.git"
 
 [browser]
@@ -163,7 +163,7 @@ cdp_user_data_dir = "~/.config/chrome-cdp"
 [comfyui]
 server_url = "http://localhost:8188"
 api_key = ""
-allow_private = false
+allow_private = true
 request_timeout_secs = 30
 poll_timeout_secs = 180
 poll_interval_ms = 1000
@@ -175,7 +175,38 @@ chunk_overlap = 200
 prompt_collections = true
 tool_knowledge = true
 
-[knowledge.tools]
+[knowledge.tools.image_gen]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
+
+[knowledge.tools.repo_map]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
+
+[knowledge.tools.edit_file]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
 
 [process_runner]
 allowed_commands = []
