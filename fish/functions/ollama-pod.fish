@@ -16,7 +16,7 @@ function ollama-pod
 
     # --- subcommand: create-template -------------------------------------------
     if test (count $argv) -gt 0
-        if test "$argv[1]" = "create-template"
+        if test "$argv[1]" = create-template
             set -l PUBKEY_FILE "$SSH_KEY.pub"
             if not test -f "$PUBKEY_FILE"
                 echo "Public key not found at $PUBKEY_FILE"
@@ -78,15 +78,22 @@ function ollama-pod
         return 1
     end
 
-    function cleanup --on-event fish_exit
-        echo ""
-        echo "Tunnel closed. Your Pod ($POD_ID) is still running."
-        echo "To stop billing, run: runpodctl pod delete $POD_ID"
+    set -g _OLLAMA_POD_ID "$POD_ID"
+
+    function _ollama_pod_cleanup --on-signal SIGINT
+        if set -q _OLLAMA_POD_ID
+            set -l id "$_OLLAMA_POD_ID"
+            set -e _OLLAMA_POD_ID
+            functions -e _ollama_pod_cleanup
+            echo ""
+            echo "Shutting down Pod $id..."
+            runpodctl pod delete "$id"
+        end
     end
 
     echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
-    echo "Opening SSH tunnel: http://localhost:$LOCAL_PORT -> Pod:$LOCAL_PORT"
-    echo "Note: qwen3.8:27b may take 1–2 minutes to finish downloading. Press Ctrl+C to close."
+    echo "Opening SSH tunnel: http://localhost:$LOCAL_PORT -> Pod:11434"
+    echo "Note: qwen3.8:27b may take 1–2 minutes to finish downloading. Press Ctrl+C to shut down the pod."
 
     ssh -N \
         -o StrictHostKeyChecking=accept-new \
@@ -95,4 +102,7 @@ function ollama-pod
         -p "$SSH_PORT" \
         -i "$SSH_KEY" \
         "root@$SSH_IP"
+
+    # Also clean up if SSH drops on its own without Ctrl+C
+    _ollama_pod_cleanup
 end

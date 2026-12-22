@@ -61,6 +61,7 @@ core_tools = [
     "search",
     "repo_map",
     "plan",
+    "knowledge",
 ]
 max_loaded_tools = 16
 auto_approve = [
@@ -120,7 +121,7 @@ auto_approve = [
     "subagent",
 ]
 auto_approve_all = false
-http_allow_private = false
+http_allow_private = true
 read_roots = []
 http_allowed_cidrs = []
 plan_autoloop = true

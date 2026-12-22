@@ -143,12 +143,15 @@ hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(noctCall .. "panel-toggle control-cen
 -------------------------------
 
 -- Switch workspaces with Super + [1-0], move window with Super + SHIFT + [1-0]
-local ws_keys = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 }
+local ws_keys = { 1, 2, 3, 4, 5, 6, 7, 8, 0 }
 for _, key in ipairs(ws_keys) do
 	local ws = (key == 0) and 10 or key
 	hl.bind(mainMod .. " + " .. digitCode(key), hl.dsp.focus({ workspace = ws }))
 	hl.bind(mainMod .. " + SHIFT + " .. digitCode(key), hl.dsp.window.move({ workspace = ws }))
 end
+
+-- Switch to VIRTUAL-1 monitor
+hl.bind(mainMod .. " + " .. digitCode(9), hl.dsp.focus({ monitor = "VIRTUAL-1" }))
 
 -- Adjacent workspaces
 hl.bind(mainMod .. " + CONTROL + Right", hl.dsp.focus({ workspace = "m+1" }))
