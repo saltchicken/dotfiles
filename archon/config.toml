@@ -1,5 +1,5 @@
 [app]
-default_model = "qwen3.8:27b"
+default_model = "qwen-orcarouter-uncensored"
 max_msg_lines = 25
 history_dir = "~/.local/share/archon/sessions"
 skills_dir = "~/.config/archon/skills"
@@ -36,6 +36,9 @@ enabled_tools = [
     "github_repo",
     "github_issues",
     "image_gen",
+    "image_ops",
+    "image_analyze",
+    "video_gen",
     "knowledge",
     "lua",
     "memory",
@@ -74,7 +77,7 @@ auto_approve = [
     "github_repo:search",
     "knowledge:query",
     "knowledge:list",
-    "knowledge:add",
+    "knowledge:get",
     "fs:list",
     "git:status",
     "git:diff",
@@ -168,6 +171,10 @@ allow_private = true
 request_timeout_secs = 30
 poll_timeout_secs = 180
 poll_interval_ms = 1000
+video_oll_timeout_secs = 3600
+video_model_prefixes = ["minimax_h3/"]
+image_model_prefixes = ["krea2/", "qwen_image/"]
+ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
 
 [knowledge]
 db_path = "~/.local/share/archon/knowledge.db"
@@ -176,7 +183,30 @@ chunk_overlap = 200
 prompt_collections = true
 tool_knowledge = true
 
+[knowledge.tools.browser]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
+
+
 [knowledge.tools.image_gen]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
+
+[knowledge.tools.video_gen]
 enabled = true
 brief_on_load = true
 brief_on_use = true
@@ -222,7 +252,7 @@ port = 47810
 
 [ollama]
 api_key = ""
-base_url = "http://localhost:11435"
+base_url = "http://localhost:11434"
 chat_timeout = 180
 status_timeout = 2
 
@@ -234,7 +264,21 @@ status_timeout = 5
 
 [[models]]
 name = "qwen3.8:27b"
-context = 131072
+context = 100000
+max_tool_output_size = 131072
+
+# [[models]]
+# name = "qwen3.8:27b"
+# api_model = "qwen3.8:27b"
+# base_url = "http://localhost:11435"
+# context = 262144
+# max_tool_output_size = 262144
+
+[[models]]
+name = "qwen-orcarouter-uncensored"
+api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+provider = "ollama"
+context = 100000
 max_tool_output_size = 131072
 
 [[models]]

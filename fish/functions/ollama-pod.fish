@@ -1,18 +1,25 @@
 # ollama-pod — spin up a RunPod pod running Ollama (qwen3.8:27b) and SSH-tunnel it locally.
 #
 # Usage:
-#   ollama-pod                  Create a pod and open the SSH tunnel to localhost:11435.
-#   ollama-pod create-template  Recreate the RunPod template (if it's missing/expired).
+#   ollama-pod -p|--port PORT    Create a pod and open the SSH tunnel to localhost:PORT.
+#   ollama-pod create-template   Recreate the RunPod template (if it's missing/expired).
 #
 # The template is created once with `ollama-pod create-template`. It installs openssh-server,
 # starts sshd + ollama, and pre-pulls qwen3.8:27b. If pod creation fails, the template may be
 # missing — recreate it with that subcommand (and update TEMPLATE_ID below if the ID changed).
 
 function ollama-pod
-    set -l TEMPLATE_ID 72gyvhmrmd
-    set -l GPU_ID "NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 2g.48gb"
+    set -l TEMPLATE_ID zoz9ewtft0
+    set -l GPU_ID "NVIDIA GeForce RTX 5090"
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
-    set -l LOCAL_PORT 11435
+
+    argparse 'p/port=' h/help -- $argv
+    or return 1
+
+    if set -q _flag_help
+        echo "Usage: ollama-pod -p|--port PORT | ollama-pod create-template"
+        return 0
+    end
 
     # --- subcommand: create-template -------------------------------------------
     if test (count $argv) -gt 0
@@ -31,7 +38,7 @@ function ollama-pod
                 --ports "22/tcp" \
                 --env '{"OLLAMA_HOST":"0.0.0.0","OLLAMA_KEEP_ALIVE":"-1"}' \
                 --docker-entrypoint "sh,-c" \
-                --docker-start-cmd "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server && mkdir -p /run/sshd ~/.ssh && echo \"$PUBKEY\" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && /usr/sbin/sshd; ollama serve & sleep 5; ollama pull qwen3.8:27b; wait" | string collect)
+                --docker-start-cmd "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server && mkdir -p /run/sshd ~/.ssh && echo \"$PUBKEY\" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && /usr/sbin/sshd; ollama serve & sleep 5; ollama pull orcarouter/Qwen3.8-27B-Uncensored:q4_K_M; wait" | string collect)
 
             if test $pipestatus[1] -ne 0
                 echo "Failed to create template."
@@ -51,9 +58,22 @@ function ollama-pod
         end
 
         echo "Unknown subcommand: $argv[1]"
-        echo "Usage: ollama-pod | ollama-pod create-template"
+        echo "Usage: ollama-pod -p|--port PORT | ollama-pod create-template"
         return 1
     end
+
+    # --- validate required port ------------------------------------------------
+    if not set -q _flag_port
+        echo "Error: a local port must be specified."
+        echo "Usage: ollama-pod -p|--port PORT | ollama-pod create-template"
+        return 1
+    end
+
+    if not string match -qr '^[0-9]+$' -- "$_flag_port"; or test "$_flag_port" -lt 1 -o "$_flag_port" -gt 65535
+        echo "Invalid port: $_flag_port (must be between 1 and 65535)"
+        return 1
+    end
+    set -l LOCAL_PORT "$_flag_port"
 
     # --- default: create pod + SSH tunnel --------------------------------------
     echo "Creating Pod and waiting for SSH to come online..."
