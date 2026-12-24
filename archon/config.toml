@@ -35,6 +35,7 @@ enabled_tools = [
     "git",
     "github_repo",
     "github_issues",
+    "comfyui",
     "image_gen",
     "image_ops",
     "image_analyze",
@@ -252,7 +253,7 @@ port = 47810
 
 [ollama]
 api_key = ""
-base_url = "http://localhost:11434"
+base_url = "http://localhost:11435"
 chat_timeout = 180
 status_timeout = 2
 
@@ -262,10 +263,10 @@ base_url = "https://generativelanguage.googleapis.com/v1beta"
 chat_timeout = 600
 status_timeout = 5
 
-[[models]]
-name = "qwen3.8:27b"
-context = 100000
-max_tool_output_size = 131072
+# [[models]]
+# name = "qwen3.8:27b"
+# context = 100000
+# max_tool_output_size = 131072
 
 # [[models]]
 # name = "qwen3.8:27b"
@@ -279,7 +280,15 @@ name = "qwen-orcarouter-uncensored"
 api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
 provider = "ollama"
 context = 100000
-max_tool_output_size = 131072
+max_tool_output_size = 262144
+
+
+# [[models]]
+# name = "qwen-orcarouter-uncensored"
+# api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+# provider = "ollama"
+# context = 100000
+# max_tool_output_size = 131072
 
 [[models]]
 name = "gemini-4-helium"

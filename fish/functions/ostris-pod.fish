@@ -1,7 +1,8 @@
 # krea2-pod — spin up a RunPod pod running ostris/ai-toolkit with Krea2 model access.
 #
 # Usage:
-#   krea2-pod -p|--port PORT    Create a pod and tunnel the ai-toolkit UI to localhost:PORT.
+#   krea2-pod -p|--port PORT                                          Create a pod and tunnel the ai-toolkit UI to localhost:PORT.
+#   krea2-pod -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]  Run a headless training job and tear down when finished.
 #
 # Requires:
 #   - HF_TOKEN stored at ~/.runpod/hf_token (a read-only HuggingFace token with access to krea/Krea-2-Raw)
@@ -13,6 +14,7 @@ function krea2-pod
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
     set -l HF_TOKEN_FILE "$HOME/.runpod/hf_token"
     set -l TOOLKIT_DIR /app/ai-toolkit # ← Verify path on your template (often /app/ai-toolkit or /workspace/ai-toolkit)
+    set -l POD_PORT 8675
 
     argparse 'p/port=' 'c/config=' 'd/dataset=' 'o/output=' h/help -- $argv
     or return 1
@@ -59,7 +61,7 @@ function krea2-pod
     end
 
     # --- create pod --------------------------------------------------------------
-    echo "Creating Pod..."
+    echo "Creating Pod and waiting for SSH to come online..."
     set -l POD_JSON (runpodctl pod create \
         --template-id "$TEMPLATE_ID" \
         --gpu-id "$GPU_ID" \
@@ -72,11 +74,11 @@ function krea2-pod
     end
 
     set -l POD_ID (echo "$POD_JSON" | jq -r '.id')
-    set -l POD_IP (echo "$POD_JSON" | jq -r '.ip // .networks[0].ip')
-    set -l POD_PORT (echo "$POD_JSON" | jq -r '.ports[0] // 8675')
+    set -l SSH_IP (echo "$POD_JSON" | jq -r '.ssh.direct.ip // .ssh.ip')
+    set -l SSH_PORT (echo "$POD_JSON" | jq -r '.ssh.direct.port // .ssh.port')
 
-    if test -z "$POD_IP" -o "$POD_IP" = null
-        echo "Failed to read pod IP for $POD_ID."
+    if test -z "$SSH_IP" -o "$SSH_IP" = null -o -z "$SSH_PORT" -o "$SSH_PORT" = null
+        echo "Failed to read SSH connection info for Pod $POD_ID."
         echo "Delete it with: runpodctl pod delete $POD_ID"
         return 1
     end
@@ -96,14 +98,14 @@ function krea2-pod
 
     set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
 
-    echo "Pod $POD_ID is up ($POD_IP)."
+    echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
 
     # --- HEADLESS MODE -----------------------------------------------------------
     if set -q _flag_config
         # Wait for sshd to accept connections
         echo "Waiting for SSH..."
         for i in (seq 1 15)
-            ssh $SSH_OPTS -o ConnectTimeout=5 -p 22 "root@$POD_IP" true 2>/dev/null; and break
+            ssh $SSH_OPTS -o ConnectTimeout=5 -p "$SSH_PORT" "root@$SSH_IP" true 2>/dev/null; and break
             sleep 2
         end
 
@@ -111,35 +113,35 @@ function krea2-pod
         if set -q _flag_dataset
             set -l DATASET_NAME (basename "$_flag_dataset")
             echo "Uploading dataset '$DATASET_NAME' to $TOOLKIT_DIR/datasets/..."
-            ssh $SSH_OPTS -p 22 "root@$POD_IP" "mkdir -p $TOOLKIT_DIR/datasets"
-            scp $SSH_OPTS -P 22 -r "$_flag_dataset" "root@$POD_IP:$TOOLKIT_DIR/datasets/"
+            ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $TOOLKIT_DIR/datasets"
+            scp $SSH_OPTS -P "$SSH_PORT" -r "$_flag_dataset" "root@$SSH_IP:$TOOLKIT_DIR/datasets/"
         end
 
         # Upload job config
         set -l CONFIG_NAME (basename "$_flag_config")
         set -l REMOTE_CONFIG "$TOOLKIT_DIR/config/$CONFIG_NAME"
         echo "Uploading config to $REMOTE_CONFIG..."
-        scp $SSH_OPTS -P 22 "$_flag_config" "root@$POD_IP:$REMOTE_CONFIG"
+        scp $SSH_OPTS -P "$SSH_PORT" "$_flag_config" "root@$SSH_IP:$REMOTE_CONFIG"
 
         # Run training job and stream logs to your terminal
         echo "Starting training job... (Press Ctrl+C to abort and delete pod)"
-        ssh -t $SSH_OPTS -p 22 "root@$POD_IP" "cd $TOOLKIT_DIR && python3 run.py '$REMOTE_CONFIG'"
+        ssh -t $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "cd $TOOLKIT_DIR && python3 run.py '$REMOTE_CONFIG'"
 
         # Download outputs before tearing down the pod
         if set -q _flag_output
             mkdir -p "$_flag_output"
             echo "Downloading outputs to $_flag_output..."
-            scp $SSH_OPTS -P 22 -r "root@$POD_IP:$TOOLKIT_DIR/output/." "$_flag_output/"
+            scp $SSH_OPTS -P "$SSH_PORT" -r "root@$SSH_IP:$TOOLKIT_DIR/output/." "$_flag_output/"
         end
 
         _krea2_pod_cleanup
         return 0
     end
 
-    # --- UI MODE (original behavior) ---------------------------------------------
+    # --- UI MODE -----------------------------------------------------------------
     echo "Tunneling ai-toolkit UI: http://localhost:$_flag_port -> Pod:$POD_PORT"
     echo "Press Ctrl+C to shut down the pod."
 
-    ssh -N $SSH_OPTS -L "$_flag_port:localhost:$POD_PORT" -p 22 "root@$POD_IP"
+    ssh -N $SSH_OPTS -L "$_flag_port:localhost:$POD_PORT" -p "$SSH_PORT" "root@$SSH_IP"
     _krea2_pod_cleanup
 end
