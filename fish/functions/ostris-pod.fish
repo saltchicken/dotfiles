@@ -1,11 +1,8 @@
 # ostris-pod — spin up a RunPod pod running ostris/ai-toolkit for a given model preset.
 #
 # Usage:
-#   ostris-pod <model> -p|--port PORT                                          UI mode (tunnel ai-toolkit UI to localhost:PORT)
-#   ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]  Headless training mode
-#
-# Models:
-#   krea2    NVIDIA GeForce RTX 5090, requires HF_TOKEN at ~/.runpod/hf_token
+#   ostris-pod <model> -p|--port PORT [-m|--model-dir PATH] [-d|--dataset DIR] [-g|--gpu GPU]
+#   ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR] [-m|--model-dir PATH] [-g|--gpu GPU]
 
 function ostris-pod
     set -l TEMPLATE_ID 0fqzfjy6f3
@@ -16,16 +13,21 @@ function ostris-pod
     set -l POD_PORT 8675
     set -l REQUIRE_HF_TOKEN 0
 
-    argparse 'p/port=' 'c/config=' 'd/dataset=' 'o/output=' h/help -- $argv
+    argparse 'p/port=' 'c/config=' 'd/dataset=' 'o/output=' 'g/gpu=' 'm/model-dir=' h/help -- $argv
     or return 1
 
     if set -q _flag_help
         echo "Usage:"
-        echo "  UI mode:       ostris-pod <model> -p|--port PORT"
-        echo "  Headless mode: ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]"
+        echo "  UI mode:       ostris-pod <model> -p|--port PORT [-m|--model-dir PATH] [-d|--dataset DIR] [-g|--gpu GPU]"
+        echo "  Headless mode: ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR] [-m|--model-dir PATH] [-g|--gpu GPU]"
+        echo ""
+        echo "Options:"
+        echo "  -m, --model-dir PATH   Local model file (.safetensors, skips zipping) or directory to send to $TOOLKIT_DIR/models/"
+        echo "  -d, --dataset DIR      Local dataset directory to upload to $TOOLKIT_DIR/datasets/"
+        echo "  -g, --gpu GPU          Override the default GPU for the model preset"
         echo ""
         echo "Available models:"
-        echo "  krea2          RTX 5090 + HF_TOKEN (krea/Krea-2-Raw)"
+        echo "  krea2                  RTX 5090 (requires HF_TOKEN unless -m/--model-dir is provided)"
         return 0
     end
 
@@ -48,6 +50,10 @@ function ostris-pod
         case '*'
             echo "Error: unknown model '$MODEL'. Available models: krea2"
             return 1
+    end
+
+    if set -q _flag_gpu
+        set GPU_ID "$_flag_gpu"
     end
 
     # --- validate mode & inputs --------------------------------------------------
@@ -73,11 +79,16 @@ function ostris-pod
         return 1
     end
 
+    if set -q _flag_model_dir; and not test -e "$_flag_model_dir"
+        echo "Error: model path not found: $_flag_model_dir"
+        return 1
+    end
+
     # --- build pod env -----------------------------------------------------------
     set -l ENV_JSON '{"HF_HUB_ENABLE_HF_TRANSFER":"1"}'
-    if test "$REQUIRE_HF_TOKEN" -eq 1
+    if test "$REQUIRE_HF_TOKEN" -eq 1; and not set -q _flag_model_dir
         if not test -f "$HF_TOKEN_FILE"
-            echo "Error: HF token not found at $HF_TOKEN_FILE"
+            echo "Error: HF token not found at $HF_TOKEN_FILE (or pass -m/--model-dir to send a local model)"
             return 1
         end
         set -l HF_TOKEN (string trim (cat "$HF_TOKEN_FILE"))
@@ -93,6 +104,7 @@ function ostris-pod
     set -l POD_JSON (runpodctl pod create \
         --template-id "$TEMPLATE_ID" \
         --gpu-id "$GPU_ID" \
+        --container-disk-in-gb 80 \
         --env "$ENV_JSON" \
         --wait | string collect)
 
@@ -127,24 +139,74 @@ function ostris-pod
     set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
 
     echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
+    echo "SSH shell: ssh -i $SSH_KEY -p $SSH_PORT root@$SSH_IP"
+
+    # --- OPTIONAL: SEND LOCAL MODEL VIA RUNPODCTL --------------------------------
+    if set -q _flag_model_dir
+        set -l MODEL_PATH (string trim --right --chars=/ "$_flag_model_dir")
+        set -l MODEL_NAME (basename "$MODEL_PATH")
+        set -l REMOTE_MODELS_DIR "$TOOLKIT_DIR/models"
+        set -l REMOTE_MODEL_PATH "$REMOTE_MODELS_DIR/$MODEL_NAME"
+        set -l SEND_LOG (mktemp)
+
+        echo "Starting runpodctl send for '$MODEL_PATH'..."
+        runpodctl send "$MODEL_PATH" >"$SEND_LOG" 2>&1 &
+        set -l SEND_PID $last_pid
+
+        # Wait for runpodctl send to print the receive code
+        set -l SEND_CODE ""
+        for i in (seq 1 600)
+            set -l LOG_LINES (cat "$SEND_LOG")
+            set -l MATCH (string match -r 'runpodctl receive (\S+)' -- $LOG_LINES)
+            if test (count $MATCH) -ge 2
+                set SEND_CODE "$MATCH[2]"
+                break
+            end
+            if not kill -0 $SEND_PID 2>/dev/null
+                break
+            end
+            sleep 0.5
+        end
+
+        if test -z "$SEND_CODE"
+            echo "Failed to get runpodctl send code:"
+            cat "$SEND_LOG"
+            kill $SEND_PID 2>/dev/null
+            rm -f "$SEND_LOG"
+            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
+            return 1
+        end
+
+        echo "Receiving model on pod ($SEND_CODE) -> $REMOTE_MODELS_DIR/..."
+        # Retry until runpodctl receive succeeds and the file exists on the pod
+        ssh -t $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" \
+            "mkdir -p '$REMOTE_MODELS_DIR' && cd '$REMOTE_MODELS_DIR' && for i in \$(seq 1 30); do runpodctl receive '$SEND_CODE' && [ -e '$REMOTE_MODEL_PATH' ] && exit 0; echo 'Waiting for sender room to be ready...'; sleep 3; done; exit 1"
+        set -l RECV_STATUS $status
+
+        if test $RECV_STATUS -ne 0
+            kill $SEND_PID 2>/dev/null
+            rm -f "$SEND_LOG"
+            echo "Model transfer failed."
+            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
+            return 1
+        end
+
+        wait $SEND_PID 2>/dev/null
+        rm -f "$SEND_LOG"
+        echo "Model ready on pod at: $REMOTE_MODEL_PATH"
+    end
+
+    # --- OPTIONAL: UPLOAD DATASET (BOTH UI & HEADLESS MODES) ---------------------
+    if set -q _flag_dataset
+        set -l DATASET_PATH (string trim --right --chars=/ "$_flag_dataset")
+        set -l DATASET_NAME (basename "$DATASET_PATH")
+        echo "Uploading dataset '$DATASET_NAME' to $TOOLKIT_DIR/datasets/..."
+        ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $TOOLKIT_DIR/datasets"
+        scp $SSH_OPTS -P "$SSH_PORT" -r "$DATASET_PATH" "root@$SSH_IP:$TOOLKIT_DIR/datasets/"
+    end
 
     # --- HEADLESS MODE -----------------------------------------------------------
     if set -q _flag_config
-        # Wait for sshd to accept connections
-        echo "Waiting for SSH..."
-        for i in (seq 1 15)
-            ssh $SSH_OPTS -o ConnectTimeout=5 -p "$SSH_PORT" "root@$SSH_IP" true 2>/dev/null; and break
-            sleep 2
-        end
-
-        # Upload dataset if provided
-        if set -q _flag_dataset
-            set -l DATASET_NAME (basename "$_flag_dataset")
-            echo "Uploading dataset '$DATASET_NAME' to $TOOLKIT_DIR/datasets/..."
-            ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $TOOLKIT_DIR/datasets"
-            scp $SSH_OPTS -P "$SSH_PORT" -r "$_flag_dataset" "root@$SSH_IP:$TOOLKIT_DIR/datasets/"
-        end
-
         # Upload job config
         set -l CONFIG_NAME (basename "$_flag_config")
         set -l REMOTE_CONFIG "$TOOLKIT_DIR/config/$CONFIG_NAME"
@@ -162,14 +224,14 @@ function ostris-pod
             scp $SSH_OPTS -P "$SSH_PORT" -r "root@$SSH_IP:$TOOLKIT_DIR/output/." "$_flag_output/"
         end
 
-        _ostris_pod_cleanup
+        functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
         return 0
     end
 
     # --- UI MODE -----------------------------------------------------------------
     echo "Tunneling ai-toolkit UI: http://localhost:$_flag_port -> Pod:$POD_PORT"
-    echo "Press Ctrl+C to shut down the pod."
+    echo "Type 'exit' (or press Ctrl+D) to shut down the pod."
 
-    ssh -N $SSH_OPTS -L "$_flag_port:localhost:$POD_PORT" -p "$SSH_PORT" "root@$SSH_IP"
-    _ostris_pod_cleanup
+    ssh $SSH_OPTS -L "$_flag_port:localhost:$POD_PORT" -p "$SSH_PORT" "root@$SSH_IP"
+    functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
 end
