@@ -123,6 +123,8 @@ auto_approve = [
     "todo:*",
     "review_verdict",
     "subagent",
+    "browser:status",
+    "broswer:tabs",
 ]
 auto_approve_all = false
 http_allow_private = true
@@ -253,7 +255,7 @@ port = 47810
 
 [ollama]
 api_key = ""
-base_url = "http://localhost:11435"
+base_url = "http://localhost:11434"
 chat_timeout = 180
 status_timeout = 2
 

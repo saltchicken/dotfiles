@@ -1,29 +1,53 @@
-# krea2-pod — spin up a RunPod pod running ostris/ai-toolkit with Krea2 model access.
+# ostris-pod — spin up a RunPod pod running ostris/ai-toolkit for a given model preset.
 #
 # Usage:
-#   krea2-pod -p|--port PORT                                          Create a pod and tunnel the ai-toolkit UI to localhost:PORT.
-#   krea2-pod -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]  Run a headless training job and tear down when finished.
+#   ostris-pod <model> -p|--port PORT                                          UI mode (tunnel ai-toolkit UI to localhost:PORT)
+#   ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]  Headless training mode
 #
-# Requires:
-#   - HF_TOKEN stored at ~/.runpod/hf_token (a read-only HuggingFace token with access to krea/Krea-2-Raw)
-#   - The RunPod template ID for "AI Toolkit - ostris - ui - official" (set below)
+# Models:
+#   krea2    NVIDIA GeForce RTX 5090, requires HF_TOKEN at ~/.runpod/hf_token
 
-function krea2-pod
-    set -l TEMPLATE_ID 0fqzfjy6f3 # ← Get from: runpodctl template list --type community --limit 100 | jq '.[] | select(.name | test("ostris"; "i")) | {id, name, imageName}'
+function ostris-pod
+    set -l TEMPLATE_ID 0fqzfjy6f3
     set -l GPU_ID "NVIDIA GeForce RTX 5090"
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
     set -l HF_TOKEN_FILE "$HOME/.runpod/hf_token"
-    set -l TOOLKIT_DIR /app/ai-toolkit # ← Verify path on your template (often /app/ai-toolkit or /workspace/ai-toolkit)
+    set -l TOOLKIT_DIR /app/ai-toolkit
     set -l POD_PORT 8675
+    set -l REQUIRE_HF_TOKEN 0
 
     argparse 'p/port=' 'c/config=' 'd/dataset=' 'o/output=' h/help -- $argv
     or return 1
 
     if set -q _flag_help
         echo "Usage:"
-        echo "  UI mode:       krea2-pod -p|--port PORT"
-        echo "  Headless mode: krea2-pod -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]"
+        echo "  UI mode:       ostris-pod <model> -p|--port PORT"
+        echo "  Headless mode: ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR]"
+        echo ""
+        echo "Available models:"
+        echo "  krea2          RTX 5090 + HF_TOKEN (krea/Krea-2-Raw)"
         return 0
+    end
+
+    # --- select model preset -----------------------------------------------------
+    if test (count $argv) -lt 1
+        echo "Error: specify a model (e.g. 'ostris-pod krea2 -p 11437')."
+        return 1
+    end
+
+    set -l MODEL "$argv[1]"
+    switch "$MODEL"
+        case krea2
+            set TEMPLATE_ID 0fqzfjy6f3
+            set GPU_ID "NVIDIA GeForce RTX 5090"
+            set REQUIRE_HF_TOKEN 1
+            # Add more models here:
+            # case flux
+            #     set GPU_ID "NVIDIA GeForce RTX 4090"
+            #     set REQUIRE_HF_TOKEN 1
+        case '*'
+            echo "Error: unknown model '$MODEL'. Available models: krea2"
+            return 1
     end
 
     # --- validate mode & inputs --------------------------------------------------
@@ -49,23 +73,27 @@ function krea2-pod
         return 1
     end
 
-    # --- validate HF token -------------------------------------------------------
-    if not test -f "$HF_TOKEN_FILE"
-        echo "Error: HF token not found at $HF_TOKEN_FILE"
-        return 1
-    end
-    set -l HF_TOKEN (string trim (cat "$HF_TOKEN_FILE"))
-    if test -z "$HF_TOKEN"
-        echo "Error: $HF_TOKEN_FILE is empty."
-        return 1
+    # --- build pod env -----------------------------------------------------------
+    set -l ENV_JSON '{"HF_HUB_ENABLE_HF_TRANSFER":"1"}'
+    if test "$REQUIRE_HF_TOKEN" -eq 1
+        if not test -f "$HF_TOKEN_FILE"
+            echo "Error: HF token not found at $HF_TOKEN_FILE"
+            return 1
+        end
+        set -l HF_TOKEN (string trim (cat "$HF_TOKEN_FILE"))
+        if test -z "$HF_TOKEN"
+            echo "Error: $HF_TOKEN_FILE is empty."
+            return 1
+        end
+        set ENV_JSON "{\"HF_TOKEN\":\"$HF_TOKEN\",\"HF_HUB_ENABLE_HF_TRANSFER\":\"1\"}"
     end
 
     # --- create pod --------------------------------------------------------------
-    echo "Creating Pod and waiting for SSH to come online..."
+    echo "Creating Pod for '$MODEL' ($GPU_ID) and waiting for SSH to come online..."
     set -l POD_JSON (runpodctl pod create \
         --template-id "$TEMPLATE_ID" \
         --gpu-id "$GPU_ID" \
-        --env "{\"HF_TOKEN\":\"$HF_TOKEN\",\"HF_HUB_ENABLE_HF_TRANSFER\":\"1\"}" \
+        --env "$ENV_JSON" \
         --wait | string collect)
 
     if test $pipestatus[1] -ne 0
@@ -83,13 +111,13 @@ function krea2-pod
         return 1
     end
 
-    set -g _KREA2_POD_ID "$POD_ID"
+    set -g _OSTRIS_POD_ID "$POD_ID"
 
-    function _krea2_pod_cleanup --on-signal SIGINT
-        if set -q _KREA2_POD_ID
-            set -l id "$_KREA2_POD_ID"
-            set -e _KREA2_POD_ID
-            functions -e _krea2_pod_cleanup
+    function _ostris_pod_cleanup --on-signal SIGINT
+        if set -q _OSTRIS_POD_ID
+            set -l id "$_OSTRIS_POD_ID"
+            set -e _OSTRIS_POD_ID
+            functions -e _ostris_pod_cleanup
             echo ""
             echo "Shutting down Pod $id..."
             runpodctl pod delete "$id"
@@ -134,7 +162,7 @@ function krea2-pod
             scp $SSH_OPTS -P "$SSH_PORT" -r "root@$SSH_IP:$TOOLKIT_DIR/output/." "$_flag_output/"
         end
 
-        _krea2_pod_cleanup
+        _ostris_pod_cleanup
         return 0
     end
 
@@ -143,5 +171,5 @@ function krea2-pod
     echo "Press Ctrl+C to shut down the pod."
 
     ssh -N $SSH_OPTS -L "$_flag_port:localhost:$POD_PORT" -p "$SSH_PORT" "root@$SSH_IP"
-    _krea2_pod_cleanup
+    _ostris_pod_cleanup
 end
