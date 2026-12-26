@@ -23,7 +23,7 @@ function ostris-pod
         echo ""
         echo "Options:"
         echo "  -m, --model-dir PATH   Local model file (.safetensors, skips zipping) or directory to send to $TOOLKIT_DIR/models/"
-        echo "  -d, --dataset DIR      Local dataset directory to upload to $TOOLKIT_DIR/datasets/"
+        echo "  -d, --dataset DIR      Local dataset directory to send to $TOOLKIT_DIR/datasets/"
         echo "  -g, --gpu GPU          Override the default GPU for the model preset"
         echo ""
         echo "Available models:"
@@ -130,30 +130,30 @@ function ostris-pod
             set -l id "$_OSTRIS_POD_ID"
             set -e _OSTRIS_POD_ID
             functions -e _ostris_pod_cleanup
+            functions -e _ostris_send_to_pod
             echo ""
             echo "Shutting down Pod $id..."
             runpodctl pod delete "$id"
         end
     end
 
-    set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
+    function _ostris_send_to_pod
+        set -l LOCAL_PATH (string trim --right --chars=/ "$argv[1]")
+        set -l REMOTE_DIR "$argv[2]"
+        set -l TARGET_IP "$argv[3]"
+        set -l TARGET_PORT "$argv[4]"
+        set -l KEY_PATH "$argv[5]"
 
-    echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
-    echo "SSH shell: ssh -i $SSH_KEY -p $SSH_PORT root@$SSH_IP"
-
-    # --- OPTIONAL: SEND LOCAL MODEL VIA RUNPODCTL --------------------------------
-    if set -q _flag_model_dir
-        set -l MODEL_PATH (string trim --right --chars=/ "$_flag_model_dir")
-        set -l MODEL_NAME (basename "$MODEL_PATH")
-        set -l REMOTE_MODELS_DIR "$TOOLKIT_DIR/models"
-        set -l REMOTE_MODEL_PATH "$REMOTE_MODELS_DIR/$MODEL_NAME"
+        set -l ITEM_NAME (basename "$LOCAL_PATH")
+        set -l REMOTE_PATH "$REMOTE_DIR/$ITEM_NAME"
+        set -l OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$KEY_PATH"
         set -l SEND_LOG (mktemp)
 
-        echo "Starting runpodctl send for '$MODEL_PATH'..."
-        runpodctl send "$MODEL_PATH" >"$SEND_LOG" 2>&1 &
+        echo "Starting runpodctl send for '$LOCAL_PATH'..."
+        runpodctl send "$LOCAL_PATH" >"$SEND_LOG" 2>&1 &
         set -l SEND_PID $last_pid
 
-        # Wait for runpodctl send to print the receive code
+        # Wait up to 5 minutes for runpodctl send to finish zipping (if dir) and print the receive code
         set -l SEND_CODE ""
         for i in (seq 1 600)
             set -l LOG_LINES (cat "$SEND_LOG")
@@ -173,36 +173,48 @@ function ostris-pod
             cat "$SEND_LOG"
             kill $SEND_PID 2>/dev/null
             rm -f "$SEND_LOG"
-            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
             return 1
         end
 
-        echo "Receiving model on pod ($SEND_CODE) -> $REMOTE_MODELS_DIR/..."
-        # Retry until runpodctl receive succeeds and the file exists on the pod
-        ssh -t $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" \
-            "mkdir -p '$REMOTE_MODELS_DIR' && cd '$REMOTE_MODELS_DIR' && for i in \$(seq 1 30); do runpodctl receive '$SEND_CODE' && [ -e '$REMOTE_MODEL_PATH' ] && exit 0; echo 'Waiting for sender room to be ready...'; sleep 3; done; exit 1"
+        echo "Receiving '$ITEM_NAME' on pod ($SEND_CODE) -> $REMOTE_DIR/..."
+        ssh -t $OPTS -p "$TARGET_PORT" "root@$TARGET_IP" \
+            "mkdir -p '$REMOTE_DIR' && cd '$REMOTE_DIR' && for i in \$(seq 1 30); do runpodctl receive '$SEND_CODE' && [ -e '$REMOTE_PATH' ] && exit 0; echo 'Waiting for sender room to be ready...'; sleep 3; done; exit 1"
         set -l RECV_STATUS $status
 
         if test $RECV_STATUS -ne 0
             kill $SEND_PID 2>/dev/null
             rm -f "$SEND_LOG"
-            echo "Model transfer failed."
-            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
+            echo "Transfer failed for '$ITEM_NAME'."
             return 1
         end
 
         wait $SEND_PID 2>/dev/null
         rm -f "$SEND_LOG"
-        echo "Model ready on pod at: $REMOTE_MODEL_PATH"
+        echo "Ready on pod at: $REMOTE_PATH"
+        return 0
     end
 
-    # --- OPTIONAL: UPLOAD DATASET (BOTH UI & HEADLESS MODES) ---------------------
+    set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
+
+    echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
+    echo "SSH shell: ssh -i $SSH_KEY -p $SSH_PORT root@$SSH_IP"
+
+    # --- OPTIONAL: SEND LOCAL MODEL VIA RUNPODCTL --------------------------------
+    if set -q _flag_model_dir
+        _ostris_send_to_pod "$_flag_model_dir" "$TOOLKIT_DIR/models" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
+        or begin
+            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
+            return 1
+        end
+    end
+
+    # --- OPTIONAL: SEND DATASET VIA RUNPODCTL (BOTH UI & HEADLESS MODES) ---------
     if set -q _flag_dataset
-        set -l DATASET_PATH (string trim --right --chars=/ "$_flag_dataset")
-        set -l DATASET_NAME (basename "$DATASET_PATH")
-        echo "Uploading dataset '$DATASET_NAME' to $TOOLKIT_DIR/datasets/..."
-        ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $TOOLKIT_DIR/datasets"
-        scp $SSH_OPTS -P "$SSH_PORT" -r "$DATASET_PATH" "root@$SSH_IP:$TOOLKIT_DIR/datasets/"
+        _ostris_send_to_pod "$_flag_dataset" "$TOOLKIT_DIR/datasets" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
+        or begin
+            functions -q _ostris_pod_cleanup; and _ostris_pod_cleanup
+            return 1
+        end
     end
 
     # --- HEADLESS MODE -----------------------------------------------------------

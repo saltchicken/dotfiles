@@ -10,7 +10,8 @@
 
 function ollama-pod
     set -l TEMPLATE_ID zoz9ewtft0
-    set -l GPU_ID "NVIDIA GeForce RTX 5090"
+    # set -l GPU_ID "NVIDIA GeForce RTX 5090"
+    set -l GPU_ID "NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 2g.48gb"
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
 
     argparse 'p/port=' h/help -- $argv
@@ -113,10 +114,9 @@ function ollama-pod
 
     echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
     echo "Opening SSH tunnel: http://localhost:$LOCAL_PORT -> Pod:11434"
-    echo "Note: qwen3.8:27b may take 1–2 minutes to finish downloading. Press Ctrl+C to shut down the pod."
+    echo "Note: qwen3.8:27b may take 1–2 minutes to finish downloading. Type 'exit' or press Ctrl+D to shut down the pod."
 
-    ssh -N \
-        -o StrictHostKeyChecking=accept-new \
+    ssh -o StrictHostKeyChecking=accept-new \
         -o ServerAliveInterval=30 \
         -L "$LOCAL_PORT:localhost:11434" \
         -p "$SSH_PORT" \

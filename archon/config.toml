@@ -1,5 +1,5 @@
 [app]
-default_model = "qwen-orcarouter-uncensored"
+default_model = "qwen-orcarouter-uncensored-local"
 max_msg_lines = 25
 history_dir = "~/.local/share/archon/sessions"
 skills_dir = "~/.config/archon/skills"
@@ -40,6 +40,7 @@ enabled_tools = [
     "image_ops",
     "image_analyze",
     "video_gen",
+    "audio_gen",
     "knowledge",
     "lua",
     "memory",
@@ -128,7 +129,7 @@ auto_approve = [
 ]
 auto_approve_all = false
 http_allow_private = true
-read_roots = []
+read_roots = ["~/.local/share/archon", "/tmp", "~/ComfyUI-Installs", "~/ComfyUI-Shared", "~/Pictures", "~/Videos", "~/Music", "~/.cache"]
 http_allowed_cidrs = []
 plan_autoloop = true
 plan_autoloop_max_turns = 25
@@ -168,7 +169,7 @@ cdp_port = 9222
 cdp_user_data_dir = "~/.config/chrome-cdp"
 
 [comfyui]
-server_url = "http://localhost:8188"
+server_url = "http://10.0.0.15:8188"
 api_key = ""
 allow_private = true
 request_timeout_secs = 30
@@ -210,6 +211,17 @@ nudge_on_use = true
 nudge_on_use_after = 1
 
 [knowledge.tools.video_gen]
+enabled = true
+brief_on_load = true
+brief_on_use = true
+inline_pinned = true
+lookup_on_error = true
+lookup_on_use = true
+nudge_on_recovery = true
+nudge_on_use = true
+nudge_on_use_after = 1
+
+[knowledge.tools.audio_gen]
 enabled = true
 brief_on_load = true
 brief_on_use = true
@@ -265,32 +277,19 @@ base_url = "https://generativelanguage.googleapis.com/v1beta"
 chat_timeout = 600
 status_timeout = 5
 
-# [[models]]
-# name = "qwen3.8:27b"
-# context = 100000
-# max_tool_output_size = 131072
+[[models]]
+name = "qwen-orcarouter-uncensored-local"
+api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+context = 100000
+max_tool_output_size = 131072
 
 # [[models]]
-# name = "qwen3.8:27b"
-# api_model = "qwen3.8:27b"
+# name = "qwen-orcarouter-uncensored-remote"
+# api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
 # base_url = "http://localhost:11435"
+# provider = "ollama"
 # context = 262144
 # max_tool_output_size = 262144
-
-[[models]]
-name = "qwen-orcarouter-uncensored"
-api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
-provider = "ollama"
-context = 100000
-max_tool_output_size = 262144
-
-
-# [[models]]
-# name = "qwen-orcarouter-uncensored"
-# api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
-# provider = "ollama"
-# context = 100000
-# max_tool_output_size = 131072
 
 [[models]]
 name = "gemini-4-helium"
