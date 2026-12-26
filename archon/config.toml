@@ -125,11 +125,21 @@ auto_approve = [
     "review_verdict",
     "subagent",
     "browser:status",
-    "broswer:tabs",
+    "browser:tabs",
 ]
 auto_approve_all = false
 http_allow_private = true
-read_roots = ["~/.local/share/archon", "/tmp", "~/ComfyUI-Installs", "~/ComfyUI-Shared", "~/Pictures", "~/Videos", "~/Music", "~/.cache"]
+read_roots = [
+    "~/.local/share/archon", 
+    "~/ComfyUI-Installs", 
+    "~/ComfyUI-Shared", 
+    "~/Pictures", 
+    "~/Videos", 
+    "~/Music", 
+    "~/.cache"]
+write_roots = [
+    "/tmp"
+]
 http_allowed_cidrs = []
 plan_autoloop = true
 plan_autoloop_max_turns = 25
@@ -175,7 +185,7 @@ allow_private = true
 request_timeout_secs = 30
 poll_timeout_secs = 180
 poll_interval_ms = 1000
-video_oll_timeout_secs = 3600
+video_poll_timeout_secs = 3600
 video_model_prefixes = ["minimax_h3/"]
 image_model_prefixes = ["krea2/", "qwen_image/"]
 ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
