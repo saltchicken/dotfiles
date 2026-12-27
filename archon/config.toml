@@ -1,5 +1,6 @@
 [app]
-default_model = "qwen-orcarouter-uncensored-local"
+debug = true
+default_model = "qwen4-abliterated"
 max_msg_lines = 25
 history_dir = "~/.local/share/archon/sessions"
 skills_dir = "~/.config/archon/skills"
@@ -31,6 +32,7 @@ enabled_tools = [
     "edit_file",
     "fetch_url",
     "curl",
+    "face",
     "fs",
     "git",
     "github_repo",
@@ -93,6 +95,24 @@ auto_approve = [
     "cargo:fmt_check",
     "cargo:metadata",
     "cargo:build",
+    "comfyui:history",
+    "comfyui:queue",
+    "comfyui:models",
+    "comfyui:system_stats",
+    "image_gen:txt2img",
+    "image_gen:img2img",
+    "image_gen:edit",
+    "image_gen:list_models",
+    "video_gen:txt2vid",
+    "video_gen:img2vid",
+    "video_gen:ref2vid",
+    "video_gen:extract_frame",
+    "video_gen:stitch",
+    "video_gen:list_models",
+    "audio_gen:cover",
+    "audio_gen:txt2music",
+    "audio_gen:transcribe",
+    "audio_gen:list_models",
     "lua:lint",
     "lua:fmt_check",
     "lua:test",
@@ -147,6 +167,8 @@ workflow_max_iterations = 5
 plan_show_all = false
 memory_include_date = true
 
+prompt_history_limit = 1000
+
 [app.subagents]
 enabled = true
 max_turns = 8
@@ -186,9 +208,12 @@ request_timeout_secs = 30
 poll_timeout_secs = 180
 poll_interval_ms = 1000
 video_poll_timeout_secs = 3600
-video_model_prefixes = ["minimax_h3/"]
-image_model_prefixes = ["krea2/", "qwen_image/"]
 ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
+
+[comfyui.model_prefixes]
+image = ["krea2/", "qwen_image/", "moss_image/"]
+video = ["minimax_h3/"]
+audio = ["yue2/"]
 
 [knowledge]
 db_path = "~/.local/share/archon/knowledge.db"
@@ -196,73 +221,20 @@ chunk_chars = 1500
 chunk_overlap = 200
 prompt_collections = true
 tool_knowledge = true
+max_tool_brief_sources = 50
 
-[knowledge.tools.browser]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
-lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
-
-
+# All built-in tools automatically use working knowledge defaults once a
+# matching collection exists (brief_on_load, brief_on_use, inline_pinned,
+# lookup_on_error, and nudge_on_recovery). Only list overrides or opt-outs
+# (`enabled = false`) here.
 [knowledge.tools.image_gen]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
 lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
 
 [knowledge.tools.video_gen]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
 lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
 
 [knowledge.tools.audio_gen]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
 lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
-
-[knowledge.tools.repo_map]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
-lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
-
-[knowledge.tools.edit_file]
-enabled = true
-brief_on_load = true
-brief_on_use = true
-inline_pinned = true
-lookup_on_error = true
-lookup_on_use = true
-nudge_on_recovery = true
-nudge_on_use = true
-nudge_on_use_after = 1
 
 [process_runner]
 allowed_commands = []
@@ -287,19 +259,31 @@ base_url = "https://generativelanguage.googleapis.com/v1beta"
 chat_timeout = 600
 status_timeout = 5
 
-[[models]]
-name = "qwen-orcarouter-uncensored-local"
-api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
-context = 100000
-max_tool_output_size = 131072
+# [[models]]
+# name = "qwen-orcarouter-uncensored-local"
+# api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+# context = 100000
+# max_tool_output_size = 131072
 
 # [[models]]
-# name = "qwen-orcarouter-uncensored-remote"
-# api_model = "orcarouter/Qwen3.8-27B-Uncensored:q4_K_M"
+# name = "qwen4"
+# api_model = "qwen4"
+# context = 98304
+# max_tool_output_size = 98304
+
+[[models]]
+name = "qwen4-abliterated"
+api_model = "huihui_ai/Qwen4-abliterated"
+context = 98304
+max_tool_output_size = 98304
+
+# [[models]]
+# name = "qwen4-abliterated-remote"
+# api_model = "huihui_ai/Qwen4-abliterated"
 # base_url = "http://localhost:11435"
 # provider = "ollama"
-# context = 262144
-# max_tool_output_size = 262144
+# context = 300000
+# max_tool_output_size = 500000
 
 [[models]]
 name = "gemini-4-helium"
