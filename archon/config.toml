@@ -1,76 +1,18 @@
 [app]
 debug = true
-default_model = "qwen4-abliterated"
-max_msg_lines = 25
-history_dir = "~/.local/share/archon/sessions"
-skills_dir = "~/.config/archon/skills"
-auto_compact = true
-auto_compact_threshold = 0.75
-auto_compact_cooldown_turns = 5
-compact_preserve_tool_results = true
-compact_recent_tool_keep = 3
-compact_state_anchor = true
-auto_compact_snapshot = true
-allow_hidden = false
-git_root = true
-exclude = [
-    "target/**",
-    "node_modules/**",
-    "Cargo.lock",
-    ".luarocks/**",
-    "lua_modules/**",
-    "!.gitignore",
+completion_popover = true
+default_model = "swift"
+http_allow_private = true
+read_roots = [
+    "~/.local/share/archon",
+    "~/ComfyUI-Installs",
+    "~/ComfyUI-Shared",
+    "~/Pictures",
+    "~/Videos",
+    "~/Music",
+    "~/.cache",
 ]
-max_size = 1048576
-max_files = 10000
-enabled_tools = [
-    "ask_user",
-    "browser",
-    "cargo",
-    "create_file",
-    "dotfiles",
-    "edit_file",
-    "fetch_url",
-    "curl",
-    "face",
-    "fs",
-    "git",
-    "github_repo",
-    "github_issues",
-    "comfyui",
-    "image_gen",
-    "image_ops",
-    "image_analyze",
-    "video_gen",
-    "audio_gen",
-    "knowledge",
-    "lua",
-    "memory",
-    "notify",
-    "plan",
-    "process_monitor",
-    "read_file",
-    "repo_map",
-    "review_verdict",
-    "search",
-    "session",
-    "skill",
-    "sqlite",
-    "subagent",
-    "system",
-    "todo",
-]
-core_tools = [
-    "ask_user",
-    "read_file",
-    "edit_file",
-    "create_file",
-    "search",
-    "repo_map",
-    "plan",
-    "knowledge",
-]
-max_loaded_tools = 16
+write_roots = ["/tmp"]
 auto_approve = [
     "load_tools",
     "read_file",
@@ -106,8 +48,6 @@ auto_approve = [
     "video_gen:txt2vid",
     "video_gen:img2vid",
     "video_gen:ref2vid",
-    "video_gen:extract_frame",
-    "video_gen:stitch",
     "video_gen:list_models",
     "audio_gen:cover",
     "audio_gen:txt2music",
@@ -146,87 +86,30 @@ auto_approve = [
     "subagent",
     "browser:status",
     "browser:tabs",
+    "tts:speak",
 ]
-auto_approve_all = false
-http_allow_private = true
-read_roots = [
-    "~/.local/share/archon", 
-    "~/ComfyUI-Installs", 
-    "~/ComfyUI-Shared", 
-    "~/Pictures", 
-    "~/Videos", 
-    "~/Music", 
-    "~/.cache"]
-write_roots = [
-    "/tmp"
-]
-http_allowed_cidrs = []
-plan_autoloop = true
-plan_autoloop_max_turns = 25
-workflow_max_iterations = 5
-plan_show_all = false
-memory_include_date = true
-
-prompt_history_limit = 1000
-
-[app.subagents]
-enabled = true
-max_turns = 8
-allowed_tools = [
-    "search",
-    "read_file",
-    "repo_map",
-    "fetch_url",
-    "knowledge:query",
-    "knowledge:list",
-    "git:status",
-    "git:diff",
-    "git:log",
-    "git:show",
-    "git:blame",
-    "git:branch",
-]
-
-[ui]
-chat_padding_left = 2
-chat_padding_right = 2
-fork_icon_hover_only = true
 
 [dotfiles]
-allowed_dirs = ["archon", "fish", "hypr", "kitty", "noctalia", "nvim", "mpv"]
+allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "archon", "noctalia"]
 repo_url = "saltchicken/dotfiles.git"
-
-[browser]
-cdp_port = 9222
-cdp_user_data_dir = "~/.config/chrome-cdp"
 
 [comfyui]
 server_url = "http://10.0.0.15:8188"
-api_key = ""
 allow_private = true
-request_timeout_secs = 30
-poll_timeout_secs = 180
-poll_interval_ms = 1000
 video_poll_timeout_secs = 3600
 ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
 
-[comfyui.model_prefixes]
-image = ["krea2/", "qwen_image/", "moss_image/"]
-video = ["minimax_h3/"]
-audio = ["yue2/"]
+[tts]
+server_url = "http://10.0.0.15:1919"
+# allow_private = true
+default_voice = "glow2"
+default_pace = 1.5
 
-[knowledge]
-db_path = "~/.local/share/archon/knowledge.db"
-chunk_chars = 1500
-chunk_overlap = 200
-prompt_collections = true
-tool_knowledge = true
-max_tool_brief_sources = 50
+[voice]
+server_url = "http://10.0.0.15:8000"
+model = "Systran/faster-distil-whisper-small.en"
+language = "en"
 
-# All built-in tools automatically use working knowledge defaults once a
-# matching collection exists (brief_on_load, brief_on_use, inline_pinned,
-# lookup_on_error, and nudge_on_recovery). Only list overrides or opt-outs
-# (`enabled = false`) here.
 [knowledge.tools.image_gen]
 lookup_on_use = true
 
@@ -235,29 +118,6 @@ lookup_on_use = true
 
 [knowledge.tools.audio_gen]
 lookup_on_use = true
-
-[process_runner]
-allowed_commands = []
-denied_commands = []
-default_timeout_secs = 60
-max_timeout_secs = 300
-
-[ipc]
-enabled = false
-host = "127.0.0.1"
-port = 47810
-
-[ollama]
-api_key = ""
-base_url = "http://localhost:11434"
-chat_timeout = 180
-status_timeout = 2
-
-[gemini]
-api_key = ""
-base_url = "https://generativelanguage.googleapis.com/v1beta"
-chat_timeout = 600
-status_timeout = 5
 
 # [[models]]
 # name = "qwen-orcarouter-uncensored-local"
@@ -274,8 +134,19 @@ status_timeout = 5
 [[models]]
 name = "qwen4-abliterated"
 api_model = "huihui_ai/Qwen4-abliterated"
-context = 98304
-max_tool_output_size = 98304
+context = 65536
+max_tool_output_size = 131072
+repeat_penalty = 1.0
+temperature = 0.2
+
+[[models]]
+name = "swift"
+api_model = "fabricaai/swift-qwen4-gsq:iq3_xxs-bf16"
+context = 262144
+max_tool_output_size = 524288
+repeat_penalty = 1.0
+temperature = 0.2
+
 
 # [[models]]
 # name = "qwen4-abliterated-remote"

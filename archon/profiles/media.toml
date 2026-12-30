@@ -1,0 +1,28 @@
+# Media generation profile — activate with `archon -P media` or `ARCHON_PROFILE=media`.
+#
+# Narrows the toolset to image and video generation plus a minimal functional
+# base (file access, user interaction, knowledge). Arrays replace the base
+# config wholesale, so this list fully overrides `app.enabled_tools`; trim it
+# freely. `process_runner` stays disabled either way (it is opt-in only).
+
+[app]
+enabled_tools = [
+    "ask_user",
+    "audio_gen",
+    "audio_ops",
+    "comfyui",
+    "create_file",
+    "edit_file",
+    "fs",
+    "image_analyze",
+    "image_gen",
+    "image_ops",
+    "knowledge",
+    "notify",
+    "read_file",
+    "video_gen",
+    "video_ops",
+    "segment",
+    "face"
+]
+core_tools = ["*"]
