@@ -1,9 +1,12 @@
-# comfyui-pod — spin up a RunPod pod running ComfyUI and SSH-tunnel directly to it (no UI/API password).
+# comfyui-pod — spin up a RunPod pod running ComfyUI, sync selected models, and SSH-tunnel directly (no password).
 #
 # Usage:
 #   comfyui-pod -p|--port PORT [-g|--gpu GPU] [-v|--volume ID] [-d|--disk GB]
-#               [-m|--model [SUBDIR:]PATH ...] [-i|--input PATH ...]
-#               [-w|--workflow PATH ...] [-o|--output DIR] [-t|--template ID]
+#               [-P|--preset NAME ...] [-m|--model [SUBDIR:]PATH ...]
+#               [-i|--input PATH ...] [-w|--workflow PATH ...] [-o|--output DIR] [-t|--template ID]
+#   comfyui-pod push POD_ID [-P|--preset NAME ...] [-m|--model [SUBDIR:]PATH ...]
+#               [-i|--input PATH ...] [-w|--workflow PATH ...]
+#   comfyui-pod presets
 #   comfyui-pod create-template [--image TAG]
 #   comfyui-pod update-template [--image TAG] [-t|--template ID]
 #
@@ -15,9 +18,11 @@
 #   6000-workstation  NVIDIA RTX PRO 6000 Blackwell Workstation Edition
 #   6000-maxq         NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition
 #
-# Optional token files in ~/.runpod/:
-#   hf_token          HuggingFace token (sets HF_TOKEN)
-#   civitai_token     Civitai API key (sets CIVITAI_API_KEY for Civicomfy)
+# Local paths & optional tokens:
+#   ~/.local/share/ComfyUI-Shared/models/   Local mirrored models root
+#   ~/.runpod/model-sets/*.txt              Named file-level model presets
+#   ~/.runpod/hf_token                      HuggingFace token (sets HF_TOKEN)
+#   ~/.runpod/civitai_token                 Civitai API key (sets CIVITAI_API_KEY)
 
 function comfyui-pod
     set -l TEMPLATE_ID 3m0ebz5ff7
@@ -25,16 +30,20 @@ function comfyui-pod
     set -l CONTAINER_DISK_GB 50
     set -l VOLUME_DISK_GB 100
     set -l COMFYUI_DIR /workspace/runpod-slim/ComfyUI
+    set -l LOCAL_MODELS_DIR (path normalize "$HOME/.local/share/ComfyUI-Shared/models")
+    set -l MODEL_SETS_DIR "$HOME/.runpod/model-sets"
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
     set -l HF_TOKEN_FILE "$HOME/.runpod/hf_token"
     set -l CIVITAI_TOKEN_FILE "$HOME/.runpod/civitai_token"
 
-    argparse 'p/port=' 'g/gpu=' 'v/volume=' 'd/disk=' 'm/model=' 'i/input=' 'w/workflow=' 'o/output=' 't/template=' 'image=' h/help -- $argv
+    argparse 'p/port=' 'g/gpu=' 'v/volume=' 'd/disk=' 'P/preset=+' 'm/model=+' 'i/input=+' 'w/workflow=+' 'o/output=' 't/template=' 'image=' h/help -- $argv
     or return 1
 
     if set -q _flag_help
         echo "Usage:"
         echo "  comfyui-pod -p|--port PORT [options]"
+        echo "  comfyui-pod push POD_ID [-P|--preset NAME ...] [-m|--model PATH ...] [-i PATH ...] [-w PATH ...]"
+        echo "  comfyui-pod presets"
         echo "  comfyui-pod create-template [--image TAG]"
         echo "  comfyui-pod update-template [--image TAG] [-t|--template ID]"
         echo ""
@@ -43,7 +52,8 @@ function comfyui-pod
         echo "  -g, --gpu GPU               GPU preset or exact RunPod GPU ID (default: 5090)"
         echo "  -v, --volume VOLUME_ID      Attach a persistent RunPod network volume at /workspace"
         echo "  -d, --disk GB               Ephemeral /workspace disk size in GB (default: $VOLUME_DISK_GB; ignored with -v)"
-        echo "  -m, --model [SUBDIR:]PATH   Send local model file/dir to $COMFYUI_DIR/models/[SUBDIR] (repeatable)"
+        echo "  -P, --preset NAME|FILE      Queue models listed in $MODEL_SETS_DIR/NAME.txt (repeatable)"
+        echo "  -m, --model [SUBDIR:]PATH   Queue a specific model file; auto-mirrors under $LOCAL_MODELS_DIR (repeatable)"
         echo "  -i, --input PATH            Send local input file/dir to $COMFYUI_DIR/input/ (repeatable)"
         echo "  -w, --workflow PATH         Upload local workflow .json file/dir via scp (repeatable)"
         echo "  -o, --output DIR            Download $COMFYUI_DIR/output/ to DIR before shutting down"
@@ -70,109 +80,528 @@ function comfyui-pod
         set VOLUME_DISK_GB "$_flag_disk"
     end
 
-    # --- subcommands: create-template / update-template ------------------------
-    if test (count $argv) -gt 0
-        if test "$argv[1]" = create-template
-            set -l PUBKEY_FILE "$SSH_KEY.pub"
-            if not test -f "$PUBKEY_FILE"
-                echo "Public key not found at $PUBKEY_FILE"
-                return 1
-            end
-            set -l PUBKEY (string trim (cat "$PUBKEY_FILE"))
-            set -l TPL_ENV (jq -cn --arg pubkey "$PUBKEY" '{PUBLIC_KEY: $pubkey}')
+    # --- shared helpers (cleaned up before exit) -------------------------------
+    set -e _COMFYUI_SEND_PID
+    set -e _COMFYUI_SEND_LOG
 
-            set -l TPL_JSON (runpodctl template create \
-                --name "comfyui-ssh" \
-                --image "$IMAGE" \
-                --container-disk-in-gb $CONTAINER_DISK_GB \
-                --volume-in-gb $VOLUME_DISK_GB \
-                --volume-mount-path "/workspace" \
-                --ports "22/tcp" \
-                --env "$TPL_ENV" | string collect)
+    function _comfyui_sh_quote
+        printf "'%s'" (string replace -a "'" "'\\''" -- "$argv[1]")
+    end
 
-            if test $pipestatus[1] -ne 0
-                echo "Failed to create template."
-                return 1
-            end
+    function _comfyui_file_bytes
+        stat -L -c%s "$argv[1]" 2>/dev/null; or stat -L -f%z "$argv[1]" 2>/dev/null
+    end
 
-            set -l NEW_ID (echo "$TPL_JSON" | jq -r '.id // empty')
-            echo "Template created ($IMAGE)."
-            if test -n "$NEW_ID"
-                echo "New template ID: $NEW_ID"
-                if test "$NEW_ID" != "$TEMPLATE_ID"
-                    echo "Update TEMPLATE_ID in comfyui-pod.fish to: $NEW_ID"
+    function _comfyui_fmt_gb
+        math --scale=2 "$argv[1] / 1073741824"
+    end
+
+    function _comfyui_cleanup_helpers
+        if set -q _COMFYUI_SEND_PID
+            kill $_COMFYUI_SEND_PID 2>/dev/null
+            set -e _COMFYUI_SEND_PID
+        end
+        if set -q _COMFYUI_SEND_LOG
+            rm -f "$_COMFYUI_SEND_LOG"
+            set -e _COMFYUI_SEND_LOG
+        end
+        functions -e _comfyui_sh_quote
+        functions -e _comfyui_file_bytes
+        functions -e _comfyui_fmt_gb
+        functions -e _comfyui_queue_file
+        functions -e _comfyui_collect_assets
+        functions -e _comfyui_send_to_pod
+        functions -e _comfyui_push_assets
+        functions -e _comfyui_pod_cleanup
+        functions -e _comfyui_transfer_abort
+        functions -e _comfyui_cleanup_helpers
+    end
+
+    # --- subcommand: presets ---------------------------------------------------
+    if test (count $argv) -gt 0; and test "$argv[1]" = presets
+        if not test -d "$MODEL_SETS_DIR"
+            echo "No presets directory found at $MODEL_SETS_DIR."
+            echo "Create one with: mkdir -p $MODEL_SETS_DIR"
+            _comfyui_cleanup_helpers
+            return 0
+        end
+
+        set -l files $MODEL_SETS_DIR/*.txt
+        if test (count $files) -eq 0
+            echo "No preset files found in $MODEL_SETS_DIR/."
+            _comfyui_cleanup_helpers
+            return 0
+        end
+
+        echo "Model presets in $MODEL_SETS_DIR/ (root: $LOCAL_MODELS_DIR):"
+        for f in $files
+            set -l name (string replace -r '\.txt$' '' -- (basename "$f"))
+            set -l n_files 0
+            set -l n_missing 0
+            set -l bytes 0
+            for raw_line in (cat "$f")
+                set -l line (string replace -r '#.*$' '' -- "$raw_line" | string trim)
+                test -z "$line"; and continue
+                set n_files (math "$n_files + 1")
+                set -l rel (string trim --left --chars=/ -- "$line")
+                set -l full "$LOCAL_MODELS_DIR/$rel"
+                if test -f "$full"
+                    set -l sz (_comfyui_file_bytes "$full")
+                    set bytes (math "$bytes + $sz")
+                else
+                    set n_missing (math "$n_missing + 1")
                 end
             end
+            set -l gb (_comfyui_fmt_gb $bytes)
+            if test $n_missing -gt 0
+                printf "  %-20s %d files, %s GB (%d MISSING)\n" "$name" $n_files "$gb" $n_missing
+            else
+                printf "  %-20s %d files, %s GB\n" "$name" $n_files "$gb"
+            end
+        end
+
+        _comfyui_cleanup_helpers
+        return 0
+    end
+
+    # --- subcommands: create-template / update-template ------------------------
+    if test (count $argv) -gt 0; and test "$argv[1]" = create-template
+        set -l PUBKEY_FILE "$SSH_KEY.pub"
+        if not test -f "$PUBKEY_FILE"
+            echo "Public key not found at $PUBKEY_FILE"
+            _comfyui_cleanup_helpers
+            return 1
+        end
+        set -l PUBKEY (string trim (cat "$PUBKEY_FILE"))
+        set -l TPL_ENV (jq -cn --arg pubkey "$PUBKEY" '{PUBLIC_KEY: $pubkey}')
+
+        set -l TPL_JSON (runpodctl template create \
+            --name "comfyui-ssh" \
+            --image "$IMAGE" \
+            --container-disk-in-gb $CONTAINER_DISK_GB \
+            --volume-in-gb $VOLUME_DISK_GB \
+            --volume-mount-path "/workspace" \
+            --ports "22/tcp" \
+            --env "$TPL_ENV" | string collect)
+
+        if test $pipestatus[1] -ne 0
+            echo "Failed to create template."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        set -l NEW_ID (echo "$TPL_JSON" | jq -r '.id // empty')
+        echo "Template created ($IMAGE)."
+        if test -n "$NEW_ID"
+            echo "New template ID: $NEW_ID"
+            if test "$NEW_ID" != "$TEMPLATE_ID"
+                echo "Update TEMPLATE_ID in comfyui-pod.fish to: $NEW_ID"
+            end
+        end
+        _comfyui_cleanup_helpers
+        return 0
+    end
+
+    if test (count $argv) -gt 0; and test "$argv[1]" = update-template
+        if test -z "$TEMPLATE_ID"
+            echo "Error: TEMPLATE_ID is not set (or pass -t/--template ID)."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        runpodctl template update "$TEMPLATE_ID" --image "$IMAGE"
+        if test $status -ne 0
+            echo "Failed to update template $TEMPLATE_ID."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        echo "Updated template $TEMPLATE_ID to $IMAGE."
+        _comfyui_cleanup_helpers
+        return 0
+    end
+
+    # --- determine mode: normal pod launch vs. push to running pod -------------
+    set -l PUSH_MODE 0
+    set -l PUSH_POD_ID ""
+    if test (count $argv) -gt 0
+        if test "$argv[1]" = push
+            if test (count $argv) -lt 2
+                echo "Error: specify a running POD_ID (e.g. 'comfyui-pod push <POD_ID> -P minimax_h3')."
+                _comfyui_cleanup_helpers
+                return 1
+            end
+            set PUSH_MODE 1
+            set PUSH_POD_ID "$argv[2]"
+        else
+            echo "Unknown subcommand: $argv[1]"
+            echo "Run 'comfyui-pod --help' for usage."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+    end
+
+    # --- build & validate file-level transfer queue ----------------------------
+    set -l QUEUE_LOCAL
+    set -l QUEUE_REMOTE_DIR
+    set -l SEEN_DESTS
+    set -l TOTAL_BYTES 0
+
+    function _comfyui_queue_file --no-scope-shadowing
+        set -l raw_src "$argv[1]"
+        if string match -q '~/*' -- "$raw_src"
+            set raw_src "$HOME/"(string sub -s 3 -- "$raw_src")
+        end
+        set -l src_path (path normalize "$raw_src")
+        set -l subdir (string trim --chars=/ -- "$argv[2]")
+
+        if test -d "$src_path"
+            echo "Error: '$src_path' is a directory. List specific model files to avoid copying unwanted weights."
+            return 1
+        end
+        if not test -f "$src_path"
+            echo "Error: model file not found: $src_path"
+            return 1
+        end
+        if string match -qr '(^|/)\.\.(/|$)' -- "$subdir"
+            echo "Error: invalid model subdirectory '$subdir'"
+            return 1
+        end
+
+        set -l remote_dir "$COMFYUI_DIR/models"
+        if test -n "$subdir"
+            set remote_dir "$COMFYUI_DIR/models/$subdir"
+        end
+
+        set -l dest_key "$remote_dir/"(basename "$src_path")
+        if contains -- "$dest_key" $SEEN_DESTS
             return 0
         end
 
-        if test "$argv[1]" = update-template
-            if test -z "$TEMPLATE_ID"
-                echo "Error: TEMPLATE_ID is not set (or pass -t/--template ID)."
-                return 1
-            end
+        set -l bytes (_comfyui_file_bytes "$src_path")
+        set -a SEEN_DESTS "$dest_key"
+        set -a QUEUE_LOCAL "$src_path"
+        set -a QUEUE_REMOTE_DIR "$remote_dir"
+        set TOTAL_BYTES (math "$TOTAL_BYTES + $bytes")
+        return 0
+    end
 
-            runpodctl template update "$TEMPLATE_ID" --image "$IMAGE"
-            if test $status -ne 0
-                echo "Failed to update template $TEMPLATE_ID."
-                return 1
-            end
+    function _comfyui_collect_assets --no-scope-shadowing
+        if set -q _flag_preset
+            for preset in $_flag_preset
+                set -l preset_file "$preset"
+                if not test -f "$preset_file"
+                    set preset_file "$MODEL_SETS_DIR/$preset.txt"
+                end
+                if not test -f "$preset_file"
+                    echo "Error: preset not found: '$preset' (checked $MODEL_SETS_DIR/$preset.txt)"
+                    return 1
+                end
 
-            echo "Updated template $TEMPLATE_ID to $IMAGE."
+                set -l count_in_preset 0
+                for raw_line in (cat "$preset_file")
+                    set -l line (string replace -r '#.*$' '' -- "$raw_line" | string trim)
+                    test -z "$line"; and continue
+                    set count_in_preset (math "$count_in_preset + 1")
+
+                    set -l rel_path (string trim --left --chars=/ -- "$line")
+                    set -l subdir (path dirname -- "$rel_path")
+                    test "$subdir" = "."; and set subdir ""
+                    _comfyui_queue_file "$LOCAL_MODELS_DIR/$rel_path" "$subdir"
+                    or return 1
+                end
+
+                if test $count_in_preset -eq 0
+                    echo "Error: preset '$preset_file' contains no model paths."
+                    return 1
+                end
+            end
+        end
+
+        if set -q _flag_model
+            set -l prefix "$LOCAL_MODELS_DIR/"
+            set -l prefix_next (math (string length -- "$prefix") + 1)
+
+            for spec in $_flag_model
+                if string match -qr '^[^:]+:.+' -- "$spec"; and not test -e "$spec"
+                    set -l parts (string split -m 1 ':' -- "$spec")
+                    _comfyui_queue_file "$parts[2]" "$parts[1]"
+                    or return 1
+                else if test -f "$LOCAL_MODELS_DIR/$spec"
+                    set -l rel_path (string trim --left --chars=/ -- "$spec")
+                    set -l subdir (path dirname -- "$rel_path")
+                    test "$subdir" = "."; and set subdir ""
+                    _comfyui_queue_file "$LOCAL_MODELS_DIR/$rel_path" "$subdir"
+                    or return 1
+                else
+                    set -l raw_spec "$spec"
+                    if string match -q '~/*' -- "$raw_spec"
+                        set raw_spec "$HOME/"(string sub -s 3 -- "$raw_spec")
+                    end
+                    set -l norm (path normalize "$raw_spec")
+                    if string match -q "$prefix*" -- "$norm"
+                        set -l rel (string sub -s $prefix_next -- "$norm")
+                        set -l subdir (path dirname -- "$rel")
+                        test "$subdir" = "."; and set subdir ""
+                        _comfyui_queue_file "$norm" "$subdir"
+                        or return 1
+                    else
+                        _comfyui_queue_file "$norm" ""
+                        or return 1
+                    end
+                end
+            end
+        end
+
+        if set -q _flag_input
+            for path in $_flag_input
+                if not test -e "$path"
+                    echo "Error: input path not found: $path"
+                    return 1
+                end
+            end
+        end
+
+        if set -q _flag_workflow
+            for path in $_flag_workflow
+                if not test -e "$path"
+                    echo "Error: workflow path not found: $path"
+                    return 1
+                end
+            end
+        end
+
+        return 0
+    end
+
+    function _comfyui_send_to_pod
+        set -l LOCAL_PATH (string trim --right --chars=/ "$argv[1]")
+        set -l REMOTE_DIR "$argv[2]"
+        set -l TARGET_IP "$argv[3]"
+        set -l TARGET_PORT "$argv[4]"
+        set -l KEY_PATH "$argv[5]"
+
+        set -l ITEM_NAME (basename "$LOCAL_PATH")
+        set -l REMOTE_PATH "$REMOTE_DIR/$ITEM_NAME"
+        set -l OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$KEY_PATH"
+        set -l Q_DIR (_comfyui_sh_quote "$REMOTE_DIR")
+        set -l Q_PATH (_comfyui_sh_quote "$REMOTE_PATH")
+
+        # Skip if an identical-size file already exists on the pod
+        set -l REMOVE_STALE ""
+        if test -f "$LOCAL_PATH"
+            set -l LOCAL_SIZE (_comfyui_file_bytes "$LOCAL_PATH")
+            set -l REMOTE_SIZE (ssh $OPTS -p "$TARGET_PORT" "root@$TARGET_IP" \
+                "stat -L -c%s $Q_PATH 2>/dev/null || echo -1" | string trim)
+            if test "$REMOTE_SIZE" = "$LOCAL_SIZE"
+                echo "Skipping '$ITEM_NAME' (already on pod, matching size)."
+                return 0
+            end
+            if test -n "$REMOTE_SIZE"; and test "$REMOTE_SIZE" != -1
+                set REMOVE_STALE "rm -f $Q_PATH &&"
+            end
+        end
+
+        set -l SEND_LOG (mktemp)
+        set -g _COMFYUI_SEND_LOG "$SEND_LOG"
+
+        echo "Starting runpodctl send for '$ITEM_NAME'..."
+        runpodctl send "$LOCAL_PATH" >"$SEND_LOG" 2>&1 &
+        set -l SEND_PID $last_pid
+        set -g _COMFYUI_SEND_PID $SEND_PID
+
+        set -l SEND_CODE ""
+        for i in (seq 1 600)
+            set -l LOG_LINES (cat "$SEND_LOG")
+            set -l MATCH (string match -r 'runpodctl receive (\S+)' -- $LOG_LINES)
+            if test (count $MATCH) -ge 2
+                set SEND_CODE "$MATCH[2]"
+                break
+            end
+            if not kill -0 $SEND_PID 2>/dev/null
+                break
+            end
+            sleep 0.5
+        end
+
+        if test -z "$SEND_CODE"
+            echo "Failed to get runpodctl send code:"
+            cat "$SEND_LOG"
+            kill $SEND_PID 2>/dev/null
+            rm -f "$SEND_LOG"
+            set -e _COMFYUI_SEND_PID
+            set -e _COMFYUI_SEND_LOG
+            return 1
+        end
+
+        set -l Q_CODE (_comfyui_sh_quote "$SEND_CODE")
+
+        echo "Receiving '$ITEM_NAME' on pod ($SEND_CODE) -> $REMOTE_DIR/..."
+        ssh -t $OPTS -p "$TARGET_PORT" "root@$TARGET_IP" \
+            "mkdir -p $Q_DIR && cd $Q_DIR && $REMOVE_STALE for i in \$(seq 1 30); do runpodctl receive $Q_CODE && [ -e $Q_PATH ] && exit 0; echo 'Waiting for sender room to be ready...'; sleep 3; done; exit 1"
+        set -l RECV_STATUS $status
+
+        if test $RECV_STATUS -ne 0
+            kill $SEND_PID 2>/dev/null
+            rm -f "$SEND_LOG"
+            set -e _COMFYUI_SEND_PID
+            set -e _COMFYUI_SEND_LOG
+            echo "Transfer failed for '$ITEM_NAME'."
+            return 1
+        end
+
+        wait $SEND_PID 2>/dev/null
+        rm -f "$SEND_LOG"
+        set -e _COMFYUI_SEND_PID
+        set -e _COMFYUI_SEND_LOG
+        echo "Ready on pod at: $REMOTE_PATH"
+        return 0
+    end
+
+    function _comfyui_push_assets --no-scope-shadowing
+        set -l n_models (count $QUEUE_LOCAL)
+        if test $n_models -eq 0; and not set -q _flag_input; and not set -q _flag_workflow
             return 0
         end
 
-        echo "Unknown subcommand: $argv[1]"
-        echo "Run 'comfyui-pod --help' for usage."
+        echo "Waiting for $COMFYUI_DIR to initialize before transferring assets..."
+        set -l Q_MODELS (_comfyui_sh_quote "$COMFYUI_DIR/models")
+        ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" \
+            "for i in \$(seq 1 60); do [ -d $Q_MODELS ] && exit 0; sleep 3; done; exit 1"
+        or begin
+            echo "Timed out waiting for $COMFYUI_DIR/models to appear."
+            return 1
+        end
+
+        if test $n_models -gt 0
+            set -l total_gb (_comfyui_fmt_gb $TOTAL_BYTES)
+            echo "Syncing $n_models model file(s) ($total_gb GB total)..."
+            for idx in (seq 1 $n_models)
+                set -l src "$QUEUE_LOCAL[$idx]"
+                set -l dst "$QUEUE_REMOTE_DIR[$idx]"
+                set -l rel_dst (string replace -- "$COMFYUI_DIR/models" "" "$dst" | string trim --chars=/)
+                if test -n "$rel_dst"
+                    echo "[$idx/$n_models] "(basename "$src")" -> models/$rel_dst/"
+                else
+                    echo "[$idx/$n_models] "(basename "$src")" -> models/"
+                end
+                _comfyui_send_to_pod "$src" "$dst" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
+                or return 1
+            end
+        end
+
+        if set -q _flag_input
+            for path in $_flag_input
+                _comfyui_send_to_pod "$path" "$COMFYUI_DIR/input" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
+                or return 1
+            end
+        end
+
+        if set -q _flag_workflow
+            set -l REMOTE_WF_DIR "$COMFYUI_DIR/user/default/workflows"
+            set -l Q_WF_DIR (_comfyui_sh_quote "$REMOTE_WF_DIR")
+            ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $Q_WF_DIR"
+            for wf in $_flag_workflow
+                set -l CLEAN_WF (string trim --right --chars=/ "$wf")
+                echo "Uploading workflow '$CLEAN_WF' -> $REMOTE_WF_DIR/..."
+                if test -d "$CLEAN_WF"
+                    scp $SSH_OPTS -P "$SSH_PORT" -r "$CLEAN_WF/." "root@$SSH_IP:$REMOTE_WF_DIR/"
+                else
+                    scp $SSH_OPTS -P "$SSH_PORT" "$CLEAN_WF" "root@$SSH_IP:$REMOTE_WF_DIR/"
+                end
+                or begin
+                    echo "Failed to upload workflow: $CLEAN_WF"
+                    return 1
+                end
+            end
+        end
+
+        return 0
+    end
+
+    _comfyui_collect_assets
+    or begin
+        _comfyui_cleanup_helpers
         return 1
     end
 
-    # --- validate template, port, and local paths ------------------------------
+    set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
+
+    # --- push mode: transfer assets to an already-running pod ------------------
+    if test $PUSH_MODE -eq 1
+        if test (count $QUEUE_LOCAL) -eq 0; and not set -q _flag_input; and not set -q _flag_workflow
+            echo "Error: nothing to push. Pass -P/--preset, -m/--model, -i/--input, or -w/--workflow."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        set -l POD_JSON (runpodctl pod get "$PUSH_POD_ID" | string collect)
+        if test $pipestatus[1] -ne 0
+            echo "Failed to look up Pod $PUSH_POD_ID."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        set -l SSH_IP (echo "$POD_JSON" | jq -r '.ssh.direct.ip // .ssh.ip')
+        set -l SSH_PORT (echo "$POD_JSON" | jq -r '.ssh.direct.port // .ssh.port')
+        if test -z "$SSH_IP" -o "$SSH_IP" = null -o -z "$SSH_PORT" -o "$SSH_PORT" = null
+            echo "Failed to read SSH connection info for Pod $PUSH_POD_ID (is it running with 22/tcp?)."
+            _comfyui_cleanup_helpers
+            return 1
+        end
+
+        # Ctrl+C aborts transfer only — never deletes the running pod
+        function _comfyui_transfer_abort --on-signal SIGINT --on-signal SIGHUP --on-signal SIGTERM
+            echo ""
+            echo "Transfer aborted (Pod left running)."
+            _comfyui_cleanup_helpers
+        end
+
+        echo "Pushing to Pod $PUSH_POD_ID ($SSH_IP:$SSH_PORT)..."
+        _comfyui_push_assets
+        set -l push_status $status
+        functions -q _comfyui_cleanup_helpers; and _comfyui_cleanup_helpers
+
+        if test $push_status -eq 0
+            echo "Done. Press 'R' in ComfyUI to refresh model lists."
+        end
+        return $push_status
+    end
+
+    # --- normal launch: validate template & port -------------------------------
     if test -z "$TEMPLATE_ID"
         echo "Error: TEMPLATE_ID is not set."
         echo "Run 'comfyui-pod create-template' once and set TEMPLATE_ID in comfyui-pod.fish (or pass -t/--template ID)."
+        _comfyui_cleanup_helpers
         return 1
     end
 
     if not set -q _flag_port
         echo "Error: a local port must be specified (-p/--port)."
+        _comfyui_cleanup_helpers
         return 1
     end
 
     if not string match -qr '^[0-9]+$' -- "$_flag_port"; or test "$_flag_port" -lt 1 -o "$_flag_port" -gt 65535
         echo "Invalid port: $_flag_port (must be between 1 and 65535)"
+        _comfyui_cleanup_helpers
         return 1
     end
     set -l LOCAL_PORT "$_flag_port"
 
-    # Pre-flight validate local paths before spinning up a paid pod
-    if set -q _flag_model
-        for spec in $_flag_model
-            set -l check_path "$spec"
-            if string match -qr '^[^/:]+:.+' -- "$spec"; and not test -e "$spec"
-                set check_path (string split -m 1 ':' -- "$spec")[2]
-            end
-            if not test -e "$check_path"
-                echo "Error: model path not found: $check_path"
-                return 1
-            end
-        end
-    end
-
-    if set -q _flag_input
-        for path in $_flag_input
-            if not test -e "$path"
-                echo "Error: input path not found: $path"
-                return 1
-            end
-        end
-    end
-
-    if set -q _flag_workflow
-        for path in $_flag_workflow
-            if not test -e "$path"
-                echo "Error: workflow path not found: $path"
-                return 1
+    # Auto-size ephemeral /workspace disk if queued models need more room
+    if test (count $QUEUE_LOCAL) -gt 0
+        set -l total_gb (_comfyui_fmt_gb $TOTAL_BYTES)
+        echo "Queued "(count $QUEUE_LOCAL)" model file(s) ($total_gb GB total)."
+        if not set -q _flag_volume
+            set -l need_gb (math "ceil($TOTAL_BYTES / 1073741824) + 25")
+            if test $need_gb -gt $VOLUME_DISK_GB
+                if set -q _flag_disk
+                    echo "Warning: queued models + headroom need ~$need_gb GB, which exceeds -d $VOLUME_DISK_GB GB."
+                else
+                    echo "Auto-expanding /workspace disk from $VOLUME_DISK_GB GB to $need_gb GB."
+                    set VOLUME_DISK_GB $need_gb
+                end
             end
         end
     end
@@ -235,7 +664,7 @@ function comfyui-pod
         echo "Creating ComfyUI Pod ($GPU_ID, network volume $_flag_volume) and waiting for SSH..."
     else
         set -a POD_ARGS --volume-in-gb $VOLUME_DISK_GB
-        echo "Creating ComfyUI Pod ($GPU_ID, {$VOLUME_DISK_GB}GB /workspace) and waiting for SSH..."
+        echo "Creating ComfyUI Pod ($GPU_ID, $VOLUME_DISK_GB GB /workspace) and waiting for SSH..."
     end
 
     set -l POD_JSON (runpodctl pod create $POD_ARGS | string collect)
@@ -243,6 +672,7 @@ function comfyui-pod
     if test $pipestatus[1] -ne 0
         echo "Failed to create Pod."
         echo "If the template is missing or expired, recreate it with: comfyui-pod create-template"
+        _comfyui_cleanup_helpers
         return 1
     end
 
@@ -253,31 +683,11 @@ function comfyui-pod
     if test -z "$SSH_IP" -o "$SSH_IP" = null -o -z "$SSH_PORT" -o "$SSH_PORT" = null
         echo "Failed to read SSH connection info for Pod $POD_ID."
         echo "Delete it with: runpodctl pod delete $POD_ID"
+        _comfyui_cleanup_helpers
         return 1
     end
 
     set -g _COMFYUI_POD_ID "$POD_ID"
-    set -e _COMFYUI_SEND_PID
-    set -e _COMFYUI_SEND_LOG
-
-    function _comfyui_sh_quote
-        printf "'%s'" (string replace -a "'" "'\\''" -- "$argv[1]")
-    end
-
-    function _comfyui_cleanup_helpers
-        if set -q _COMFYUI_SEND_PID
-            kill $_COMFYUI_SEND_PID 2>/dev/null
-            set -e _COMFYUI_SEND_PID
-        end
-        if set -q _COMFYUI_SEND_LOG
-            rm -f "$_COMFYUI_SEND_LOG"
-            set -e _COMFYUI_SEND_LOG
-        end
-        functions -e _comfyui_pod_cleanup
-        functions -e _comfyui_send_to_pod
-        functions -e _comfyui_sh_quote
-        functions -e _comfyui_cleanup_helpers
-    end
 
     function _comfyui_pod_cleanup --on-signal SIGINT --on-signal SIGHUP --on-signal SIGTERM
         if set -q _COMFYUI_POD_ID
@@ -290,140 +700,14 @@ function comfyui-pod
         end
     end
 
-    function _comfyui_send_to_pod
-        set -l LOCAL_PATH (string trim --right --chars=/ "$argv[1]")
-        set -l REMOTE_DIR "$argv[2]"
-        set -l TARGET_IP "$argv[3]"
-        set -l TARGET_PORT "$argv[4]"
-        set -l KEY_PATH "$argv[5]"
-
-        set -l ITEM_NAME (basename "$LOCAL_PATH")
-        set -l REMOTE_PATH "$REMOTE_DIR/$ITEM_NAME"
-        set -l OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$KEY_PATH"
-        set -l SEND_LOG (mktemp)
-        set -g _COMFYUI_SEND_LOG "$SEND_LOG"
-
-        echo "Starting runpodctl send for '$LOCAL_PATH'..."
-        runpodctl send "$LOCAL_PATH" >"$SEND_LOG" 2>&1 &
-        set -l SEND_PID $last_pid
-        set -g _COMFYUI_SEND_PID $SEND_PID
-
-        set -l SEND_CODE ""
-        for i in (seq 1 600)
-            set -l LOG_LINES (cat "$SEND_LOG")
-            set -l MATCH (string match -r 'runpodctl receive (\S+)' -- $LOG_LINES)
-            if test (count $MATCH) -ge 2
-                set SEND_CODE "$MATCH[2]"
-                break
-            end
-            if not kill -0 $SEND_PID 2>/dev/null
-                break
-            end
-            sleep 0.5
-        end
-
-        if test -z "$SEND_CODE"
-            echo "Failed to get runpodctl send code:"
-            cat "$SEND_LOG"
-            kill $SEND_PID 2>/dev/null
-            rm -f "$SEND_LOG"
-            set -e _COMFYUI_SEND_PID
-            set -e _COMFYUI_SEND_LOG
-            return 1
-        end
-
-        set -l Q_DIR (_comfyui_sh_quote "$REMOTE_DIR")
-        set -l Q_PATH (_comfyui_sh_quote "$REMOTE_PATH")
-        set -l Q_CODE (_comfyui_sh_quote "$SEND_CODE")
-
-        echo "Receiving '$ITEM_NAME' on pod ($SEND_CODE) -> $REMOTE_DIR/..."
-        ssh -t $OPTS -p "$TARGET_PORT" "root@$TARGET_IP" \
-            "mkdir -p $Q_DIR && cd $Q_DIR && for i in \$(seq 1 30); do runpodctl receive $Q_CODE && [ -e $Q_PATH ] && exit 0; echo 'Waiting for sender room to be ready...'; sleep 3; done; exit 1"
-        set -l RECV_STATUS $status
-
-        if test $RECV_STATUS -ne 0
-            kill $SEND_PID 2>/dev/null
-            rm -f "$SEND_LOG"
-            set -e _COMFYUI_SEND_PID
-            set -e _COMFYUI_SEND_LOG
-            echo "Transfer failed for '$ITEM_NAME'."
-            return 1
-        end
-
-        wait $SEND_PID 2>/dev/null
-        rm -f "$SEND_LOG"
-        set -e _COMFYUI_SEND_PID
-        set -e _COMFYUI_SEND_LOG
-        echo "Ready on pod at: $REMOTE_PATH"
-        return 0
-    end
-
-    set -l SSH_OPTS -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -i "$SSH_KEY"
-
     echo "Pod $POD_ID is up ($SSH_IP:$SSH_PORT)."
     echo "SSH shell: ssh -i $SSH_KEY -p $SSH_PORT root@$SSH_IP"
 
-    # --- wait for ComfyUI workspace copy only if pushing local assets ----------
-    if set -q _flag_model; or set -q _flag_input; or set -q _flag_workflow
-        echo "Waiting for $COMFYUI_DIR to initialize before transferring assets..."
-        set -l Q_MODELS (_comfyui_sh_quote "$COMFYUI_DIR/models")
-        ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" \
-            "for i in \$(seq 1 60); do [ -d $Q_MODELS ] && exit 0; sleep 3; done; exit 1"
-        or begin
-            echo "Timed out waiting for $COMFYUI_DIR/models to appear."
-            functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
-            return 1
-        end
-    end
-
-    # --- optional: send models via runpodctl -----------------------------------
-    if set -q _flag_model
-        for spec in $_flag_model
-            set -l TARGET_DIR "$COMFYUI_DIR/models"
-            set -l LOCAL_PATH "$spec"
-            if string match -qr '^[^/:]+:.+' -- "$spec"; and not test -e "$spec"
-                set -l SUBDIR (string split -m 1 ':' -- "$spec")[1]
-                set LOCAL_PATH (string split -m 1 ':' -- "$spec")[2]
-                set TARGET_DIR "$COMFYUI_DIR/models/$SUBDIR"
-            end
-            _comfyui_send_to_pod "$LOCAL_PATH" "$TARGET_DIR" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
-            or begin
-                functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
-                return 1
-            end
-        end
-    end
-
-    # --- optional: send inputs via runpodctl -----------------------------------
-    if set -q _flag_input
-        for path in $_flag_input
-            _comfyui_send_to_pod "$path" "$COMFYUI_DIR/input" "$SSH_IP" "$SSH_PORT" "$SSH_KEY"
-            or begin
-                functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
-                return 1
-            end
-        end
-    end
-
-    # --- optional: upload workflows via scp ------------------------------------
-    if set -q _flag_workflow
-        set -l REMOTE_WF_DIR "$COMFYUI_DIR/user/default/workflows"
-        set -l Q_WF_DIR (_comfyui_sh_quote "$REMOTE_WF_DIR")
-        ssh $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" "mkdir -p $Q_WF_DIR"
-        for wf in $_flag_workflow
-            set -l CLEAN_WF (string trim --right --chars=/ "$wf")
-            echo "Uploading workflow '$CLEAN_WF' -> $REMOTE_WF_DIR/..."
-            if test -d "$CLEAN_WF"
-                scp $SSH_OPTS -P "$SSH_PORT" -r "$CLEAN_WF/." "root@$SSH_IP:$REMOTE_WF_DIR/"
-            else
-                scp $SSH_OPTS -P "$SSH_PORT" "$CLEAN_WF" "root@$SSH_IP:$REMOTE_WF_DIR/"
-            end
-            or begin
-                echo "Failed to upload workflow: $CLEAN_WF"
-                functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
-                return 1
-            end
-        end
+    # --- push queued models, inputs, and workflows -----------------------------
+    _comfyui_push_assets
+    or begin
+        functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
+        return 1
     end
 
     # --- wait for ComfyUI and detect its internal loopback port ----------------
