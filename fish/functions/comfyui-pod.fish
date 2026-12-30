@@ -1,4 +1,4 @@
-# comfyui-pod — spin up a RunPod pod running ComfyUI and SSH-tunnel it locally.
+# comfyui-pod — spin up a RunPod pod running ComfyUI and SSH-tunnel directly to it (no UI/API password).
 #
 # Usage:
 #   comfyui-pod -p|--port PORT [-g|--gpu GPU] [-v|--volume ID] [-d|--disk GB]
@@ -15,11 +15,7 @@
 #   6000-workstation  NVIDIA RTX PRO 6000 Blackwell Workstation Edition
 #   6000-maxq         NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition
 #
-# First-time setup:
-#   Run `comfyui-pod create-template` once, then paste the returned ID into TEMPLATE_ID below.
-#
-# Optional token/password files in ~/.runpod/:
-#   comfyui_password  12+ char password for ComfyUI (auto-generated per pod if absent)
+# Optional token files in ~/.runpod/:
 #   hf_token          HuggingFace token (sets HF_TOKEN)
 #   civitai_token     Civitai API key (sets CIVITAI_API_KEY for Civicomfy)
 
@@ -29,9 +25,7 @@ function comfyui-pod
     set -l CONTAINER_DISK_GB 50
     set -l VOLUME_DISK_GB 100
     set -l COMFYUI_DIR /workspace/runpod-slim/ComfyUI
-    set -l POD_PORT 8188
     set -l SSH_KEY "$HOME/.runpod/ssh/runpodctl-ssh-key"
-    set -l PASSWORD_FILE "$HOME/.runpod/comfyui_password"
     set -l HF_TOKEN_FILE "$HOME/.runpod/hf_token"
     set -l CIVITAI_TOKEN_FILE "$HOME/.runpod/civitai_token"
 
@@ -45,7 +39,7 @@ function comfyui-pod
         echo "  comfyui-pod update-template [--image TAG] [-t|--template ID]"
         echo ""
         echo "Options:"
-        echo "  -p, --port PORT             Local port to forward to ComfyUI (:$POD_PORT)"
+        echo "  -p, --port PORT             Local port to forward directly to ComfyUI (no password required)"
         echo "  -g, --gpu GPU               GPU preset or exact RunPod GPU ID (default: 5090)"
         echo "  -v, --volume VOLUME_ID      Attach a persistent RunPod network volume at /workspace"
         echo "  -d, --disk GB               Ephemeral /workspace disk size in GB (default: $VOLUME_DISK_GB; ignored with -v)"
@@ -207,17 +201,8 @@ function comfyui-pod
             set GPU_ID "$GPU_CHOICE"
     end
 
-    # --- build pod env (COMFYUI_PASSWORD is required by runpod/comfyui) --------
-    set -l COMFYUI_PASSWORD ""
-    if test -f "$PASSWORD_FILE"
-        set COMFYUI_PASSWORD (string trim (cat "$PASSWORD_FILE"))
-        if test (string length -- "$COMFYUI_PASSWORD") -lt 12
-            echo "Error: $PASSWORD_FILE must be at least 12 characters."
-            return 1
-        end
-    else
-        set COMFYUI_PASSWORD (openssl rand -base64 24 | string replace -ra '[^A-Za-z0-9]' '' | string sub -l 16)
-    end
+    # --- build pod env (throwaway COMFYUI_PASSWORD so runpod/comfyui starts) ---
+    set -l COMFYUI_PASSWORD (openssl rand -base64 24 | string replace -ra '[^A-Za-z0-9]' '' | string sub -l 16)
 
     set -l HF_TOKEN ""
     if test -f "$HF_TOKEN_FILE"
@@ -294,7 +279,7 @@ function comfyui-pod
         functions -e _comfyui_cleanup_helpers
     end
 
-    function _comfyui_pod_cleanup --on-signal SIGINT
+    function _comfyui_pod_cleanup --on-signal SIGINT --on-signal SIGHUP --on-signal SIGTERM
         if set -q _COMFYUI_POD_ID
             set -l id "$_COMFYUI_POD_ID"
             set -e _COMFYUI_POD_ID
@@ -441,15 +426,103 @@ function comfyui-pod
         end
     end
 
-    # --- open SSH tunnel to ComfyUI --------------------------------------------
+    # --- wait for ComfyUI and detect its internal loopback port ----------------
+    echo "Waiting for ComfyUI to start and detecting its internal port (first boot takes ~1–3 min)..."
+    echo "Check boot progress in another terminal with: runpodctl pod logs $POD_ID --follow"
+
+    set -l DETECT_PY '
+import glob, os, sys, time
+
+def find_comfy_addr():
+    candidates = []
+    for p in glob.glob("/proc/[0-9]*"):
+        try:
+            raw = open(p + "/cmdline", "rb").read()
+        except OSError:
+            continue
+        args = [a.decode("utf-8", "ignore") for a in raw.split(bytes([0])) if a]
+        if not args:
+            continue
+        if not any("python" in os.path.basename(a).lower() for a in args[:2]):
+            continue
+        cwd = ""
+        try:
+            cwd = os.readlink(p + "/cwd")
+        except OSError:
+            pass
+        joined = " ".join(args).lower()
+        if not any(a.endswith("main.py") or "comfyui" in os.path.basename(a).lower() for a in args):
+            continue
+        if "comfy" not in joined and "comfy" not in cwd.lower():
+            continue
+        cmd_port = None
+        for i, a in enumerate(args):
+            if a == "--port" and i + 1 < len(args) and args[i + 1].isdigit():
+                cmd_port = int(args[i + 1])
+            elif a.startswith("--port=") and a[7:].isdigit():
+                cmd_port = int(a[7:])
+        inodes = set()
+        for fd in glob.glob(p + "/fd/*"):
+            try:
+                t = os.readlink(fd)
+                if t.startswith("socket:[") and t.endswith("]"):
+                    inodes.add(t[8:-1])
+            except OSError:
+                pass
+        if inodes:
+            candidates.append((cmd_port, inodes))
+    if not candidates:
+        return None
+    all_inodes = set().union(*(c[1] for c in candidates))
+    cmd_ports = {c[0] for c in candidates if c[0] is not None}
+    found = []
+    for host, path in (("127.0.0.1", "/proc/net/tcp"), ("[::1]", "/proc/net/tcp6")):
+        try:
+            lines = open(path).readlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 10 or parts[3] != "0A":
+                continue
+            if parts[9] in all_inodes:
+                port = int(parts[1].split(":")[1], 16)
+                found.append((host, port))
+    if not found:
+        return None
+    for host, port in found:
+        if port in cmd_ports:
+            return host + ":" + str(port)
+    for host, port in found:
+        if port != 8188:
+            return host + ":" + str(port)
+    host, port = found[0]
+    return host + ":" + str(port)
+
+deadline = time.time() + 600
+while time.time() < deadline:
+    addr = find_comfy_addr()
+    if addr:
+        print(addr)
+        sys.exit(0)
+    time.sleep(3)
+sys.exit(1)
+'
+
+    set -l COMFY_ADDR (printf '%s\n' "$DETECT_PY" | ssh -T $SSH_OPTS -p "$SSH_PORT" "root@$SSH_IP" python3 - | tail -n 1 | string trim)
+    if test $pipestatus[2] -ne 0; or not string match -qr '^(127\.0\.0\.1|\[::1\]):[0-9]+$' -- "$COMFY_ADDR"
+        echo "Timed out waiting for ComfyUI to start on Pod $POD_ID."
+        functions -q _comfyui_pod_cleanup; and _comfyui_pod_cleanup
+        return 1
+    end
+
+    # --- open direct SSH tunnel to ComfyUI (bypassing :8188 auth proxy) --------
     echo ""
-    echo "Tunneling ComfyUI: http://localhost:$LOCAL_PORT -> Pod:$POD_PORT"
-    echo "ComfyUI login:     any username / password: $COMFYUI_PASSWORD"
-    echo "Tip: on first boot without a network volume, ComfyUI may take 1–2 min to finish starting."
-    echo "     Check startup logs anytime with: runpodctl pod logs $POD_ID --follow"
+    echo "ComfyUI is ready (no password required for UI or API)."
+    echo "Tunneling: http://localhost:$LOCAL_PORT -> Pod $COMFY_ADDR"
     echo "Type 'exit' or press Ctrl+D to shut down the pod."
 
-    ssh $SSH_OPTS -L "$LOCAL_PORT:localhost:$POD_PORT" -p "$SSH_PORT" "root@$SSH_IP"
+    ssh $SSH_OPTS -L "$LOCAL_PORT:$COMFY_ADDR" -p "$SSH_PORT" "root@$SSH_IP"
 
     # --- optional: download outputs before tearing down the pod ----------------
     if set -q _flag_output; and set -q _COMFYUI_POD_ID

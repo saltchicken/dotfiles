@@ -94,7 +94,7 @@ allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "archon", "noctalia"]
 repo_url = "saltchicken/dotfiles.git"
 
 [comfyui]
-server_url = "http://10.0.0.15:8188"
+server_url = "http://localhost:8188"
 allow_private = true
 video_poll_timeout_secs = 3600
 ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
