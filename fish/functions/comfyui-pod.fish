@@ -20,7 +20,7 @@
 #
 # Local paths & optional tokens:
 #   ~/.local/share/ComfyUI-Shared/models/   Local mirrored models root
-#   ~/.runpod/model-sets/*.txt              Named file-level model presets
+#   ~/.runpod/model-sets/*.txt              Named model presets (files or specific subfolders)
 #   ~/.runpod/hf_token                      HuggingFace token (sets HF_TOKEN)
 #   ~/.runpod/civitai_token                 Civitai API key (sets CIVITAI_API_KEY)
 
@@ -52,8 +52,8 @@ function comfyui-pod
         echo "  -g, --gpu GPU               GPU preset or exact RunPod GPU ID (default: 5090)"
         echo "  -v, --volume VOLUME_ID      Attach a persistent RunPod network volume at /workspace"
         echo "  -d, --disk GB               Ephemeral /workspace disk size in GB (default: $VOLUME_DISK_GB; ignored with -v)"
-        echo "  -P, --preset NAME|FILE      Queue models listed in $MODEL_SETS_DIR/NAME.txt (repeatable)"
-        echo "  -m, --model [SUBDIR:]PATH   Queue a specific model file; auto-mirrors under $LOCAL_MODELS_DIR (repeatable)"
+        echo "  -P, --preset NAME|FILE      Queue files/folders listed in $MODEL_SETS_DIR/NAME.txt (repeatable)"
+        echo "  -m, --model [SUBDIR:]PATH   Queue a model file or subfolder; auto-mirrors under $LOCAL_MODELS_DIR (repeatable)"
         echo "  -i, --input PATH            Send local input file/dir to $COMFYUI_DIR/input/ (repeatable)"
         echo "  -w, --workflow PATH         Upload local workflow .json file/dir via scp (repeatable)"
         echo "  -o, --output DIR            Download $COMFYUI_DIR/output/ to DIR before shutting down"
@@ -109,6 +109,7 @@ function comfyui-pod
         functions -e _comfyui_file_bytes
         functions -e _comfyui_fmt_gb
         functions -e _comfyui_queue_file
+        functions -e _comfyui_queue_dir
         functions -e _comfyui_collect_assets
         functions -e _comfyui_send_to_pod
         functions -e _comfyui_push_assets
@@ -139,15 +140,34 @@ function comfyui-pod
             set -l n_files 0
             set -l n_missing 0
             set -l bytes 0
+            set -l seen
             for raw_line in (cat "$f")
                 set -l line (string replace -r '#.*$' '' -- "$raw_line" | string trim)
                 test -z "$line"; and continue
-                set n_files (math "$n_files + 1")
-                set -l rel (string trim --left --chars=/ -- "$line")
-                set -l full "$LOCAL_MODELS_DIR/$rel"
+                set -l rel (string trim --chars=/ -- "$line")
+                set -l full (path normalize "$LOCAL_MODELS_DIR/$rel")
                 if test -f "$full"
-                    set -l sz (_comfyui_file_bytes "$full")
-                    set bytes (math "$bytes + $sz")
+                    if not contains -- "$full" $seen
+                        set -a seen "$full"
+                        set n_files (math "$n_files + 1")
+                        set -l sz (_comfyui_file_bytes "$full")
+                        set bytes (math "$bytes + $sz")
+                    end
+                else if test -d "$full"
+                    set -l dir_prefix "$full/"
+                    set -l dir_prefix_next (math (string length -- "$dir_prefix") + 1)
+                    for df in (find -L "$full" -type f | sort)
+                        set -l rel_in_dir (string sub -s $dir_prefix_next -- "$df")
+                        if string match -qr '(^|/)\.' -- "$rel_in_dir"
+                            continue
+                        end
+                        if not contains -- "$df" $seen
+                            set -a seen "$df"
+                            set n_files (math "$n_files + 1")
+                            set -l sz (_comfyui_file_bytes "$df")
+                            set bytes (math "$bytes + $sz")
+                        end
+                    end
                 else
                     set n_missing (math "$n_missing + 1")
                 end
@@ -255,10 +275,6 @@ function comfyui-pod
         set -l src_path (path normalize "$raw_src")
         set -l subdir (string trim --chars=/ -- "$argv[2]")
 
-        if test -d "$src_path"
-            echo "Error: '$src_path' is a directory. List specific model files to avoid copying unwanted weights."
-            return 1
-        end
         if not test -f "$src_path"
             echo "Error: model file not found: $src_path"
             return 1
@@ -286,6 +302,59 @@ function comfyui-pod
         return 0
     end
 
+    function _comfyui_queue_dir --no-scope-shadowing
+        set -l raw_src "$argv[1]"
+        if string match -q '~/*' -- "$raw_src"
+            set raw_src "$HOME/"(string sub -s 3 -- "$raw_src")
+        end
+        set -l dir_path (path normalize "$raw_src")
+        set -l base_subdir (string trim --chars=/ -- "$argv[2]")
+
+        if not test -d "$dir_path"
+            echo "Error: model directory not found: $dir_path"
+            return 1
+        end
+        if test "$dir_path" = "$LOCAL_MODELS_DIR"
+            echo "Error: refusing to queue the entire models root ($LOCAL_MODELS_DIR). List specific files or subfolders."
+            return 1
+        end
+        if test -z "$base_subdir"
+            echo "Error: directory '$dir_path' has no target subdir. Pass 'SUBDIR:$dir_path' (e.g. 'loras/my_set:$dir_path')."
+            return 1
+        end
+        if string match -qr '(^|/)\.\.(/|$)' -- "$base_subdir"
+            echo "Error: invalid model subdirectory '$base_subdir'"
+            return 1
+        end
+
+        set -l dir_prefix "$dir_path/"
+        set -l dir_prefix_next (math (string length -- "$dir_prefix") + 1)
+        set -l matched 0
+
+        for f in (find -L "$dir_path" -type f | sort)
+            set -l rel_in_dir (string sub -s $dir_prefix_next -- "$f")
+            # Skip hidden files or files inside hidden subfolders (without tripping on ~/.local)
+            if string match -qr '(^|/)\.' -- "$rel_in_dir"
+                continue
+            end
+
+            set matched (math "$matched + 1")
+            set -l rel_sub (path dirname -- "$rel_in_dir")
+            set -l target_sub "$base_subdir"
+            if test "$rel_sub" != "."
+                set target_sub "$base_subdir/$rel_sub"
+            end
+
+            _comfyui_queue_file "$f" "$target_sub"
+            or return 1
+        end
+
+        if test $matched -eq 0
+            echo "Warning: directory '$dir_path' contains no files to sync."
+        end
+        return 0
+    end
+
     function _comfyui_collect_assets --no-scope-shadowing
         if set -q _flag_preset
             for preset in $_flag_preset
@@ -304,11 +373,17 @@ function comfyui-pod
                     test -z "$line"; and continue
                     set count_in_preset (math "$count_in_preset + 1")
 
-                    set -l rel_path (string trim --left --chars=/ -- "$line")
-                    set -l subdir (path dirname -- "$rel_path")
-                    test "$subdir" = "."; and set subdir ""
-                    _comfyui_queue_file "$LOCAL_MODELS_DIR/$rel_path" "$subdir"
-                    or return 1
+                    set -l rel_path (string trim --chars=/ -- "$line")
+                    set -l full_path "$LOCAL_MODELS_DIR/$rel_path"
+                    if test -d "$full_path"
+                        _comfyui_queue_dir "$full_path" "$rel_path"
+                        or return 1
+                    else
+                        set -l subdir (path dirname -- "$rel_path")
+                        test "$subdir" = "."; and set subdir ""
+                        _comfyui_queue_file "$full_path" "$subdir"
+                        or return 1
+                    end
                 end
 
                 if test $count_in_preset -eq 0
@@ -325,14 +400,29 @@ function comfyui-pod
             for spec in $_flag_model
                 if string match -qr '^[^:]+:.+' -- "$spec"; and not test -e "$spec"
                     set -l parts (string split -m 1 ':' -- "$spec")
-                    _comfyui_queue_file "$parts[2]" "$parts[1]"
-                    or return 1
-                else if test -f "$LOCAL_MODELS_DIR/$spec"
-                    set -l rel_path (string trim --left --chars=/ -- "$spec")
-                    set -l subdir (path dirname -- "$rel_path")
-                    test "$subdir" = "."; and set subdir ""
-                    _comfyui_queue_file "$LOCAL_MODELS_DIR/$rel_path" "$subdir"
-                    or return 1
+                    set -l raw_target "$parts[2]"
+                    if string match -q '~/*' -- "$raw_target"
+                        set raw_target "$HOME/"(string sub -s 3 -- "$raw_target")
+                    end
+                    if test -d "$raw_target"
+                        _comfyui_queue_dir "$raw_target" "$parts[1]"
+                        or return 1
+                    else
+                        _comfyui_queue_file "$raw_target" "$parts[1]"
+                        or return 1
+                    end
+                else if test -e "$LOCAL_MODELS_DIR/$spec"
+                    set -l rel_path (string trim --chars=/ -- "$spec")
+                    set -l full_path "$LOCAL_MODELS_DIR/$rel_path"
+                    if test -d "$full_path"
+                        _comfyui_queue_dir "$full_path" "$rel_path"
+                        or return 1
+                    else
+                        set -l subdir (path dirname -- "$rel_path")
+                        test "$subdir" = "."; and set subdir ""
+                        _comfyui_queue_file "$full_path" "$subdir"
+                        or return 1
+                    end
                 else
                     set -l raw_spec "$spec"
                     if string match -q '~/*' -- "$raw_spec"
@@ -341,9 +431,17 @@ function comfyui-pod
                     set -l norm (path normalize "$raw_spec")
                     if string match -q "$prefix*" -- "$norm"
                         set -l rel (string sub -s $prefix_next -- "$norm")
-                        set -l subdir (path dirname -- "$rel")
-                        test "$subdir" = "."; and set subdir ""
-                        _comfyui_queue_file "$norm" "$subdir"
+                        if test -d "$norm"
+                            _comfyui_queue_dir "$norm" "$rel"
+                            or return 1
+                        else
+                            set -l subdir (path dirname -- "$rel")
+                            test "$subdir" = "."; and set subdir ""
+                            _comfyui_queue_file "$norm" "$subdir"
+                            or return 1
+                        end
+                    else if test -d "$norm"
+                        _comfyui_queue_dir "$norm" ""
                         or return 1
                     else
                         _comfyui_queue_file "$norm" ""
