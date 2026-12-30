@@ -4,7 +4,8 @@
 #   comfyui-pod -p|--port PORT [-g|--gpu GPU] [-v|--volume ID] [-d|--disk GB]
 #               [-m|--model [SUBDIR:]PATH ...] [-i|--input PATH ...]
 #               [-w|--workflow PATH ...] [-o|--output DIR] [-t|--template ID]
-#   comfyui-pod create-template
+#   comfyui-pod create-template [--image TAG]
+#   comfyui-pod update-template [--image TAG] [-t|--template ID]
 #
 # GPU presets for -g/--gpu (or pass any exact RunPod GPU ID string):
 #   5090              NVIDIA GeForce RTX 5090 (default)
@@ -24,7 +25,7 @@
 
 function comfyui-pod
     set -l TEMPLATE_ID 3m0ebz5ff7
-    set -l IMAGE "runpod/comfyui:latest"
+    set -l IMAGE "runpod/comfyui:4.2.1-comfyuiv0.48.0-cuda12.8"
     set -l CONTAINER_DISK_GB 50
     set -l VOLUME_DISK_GB 100
     set -l COMFYUI_DIR /workspace/runpod-slim/ComfyUI
@@ -34,13 +35,14 @@ function comfyui-pod
     set -l HF_TOKEN_FILE "$HOME/.runpod/hf_token"
     set -l CIVITAI_TOKEN_FILE "$HOME/.runpod/civitai_token"
 
-    argparse 'p/port=' 'g/gpu=' 'v/volume=' 'd/disk=' 'm/model=' 'i/input=' 'w/workflow=' 'o/output=' 't/template=' h/help -- $argv
+    argparse 'p/port=' 'g/gpu=' 'v/volume=' 'd/disk=' 'm/model=' 'i/input=' 'w/workflow=' 'o/output=' 't/template=' 'image=' h/help -- $argv
     or return 1
 
     if set -q _flag_help
         echo "Usage:"
         echo "  comfyui-pod -p|--port PORT [options]"
-        echo "  comfyui-pod create-template"
+        echo "  comfyui-pod create-template [--image TAG]"
+        echo "  comfyui-pod update-template [--image TAG] [-t|--template ID]"
         echo ""
         echo "Options:"
         echo "  -p, --port PORT             Local port to forward to ComfyUI (:$POD_PORT)"
@@ -52,6 +54,7 @@ function comfyui-pod
         echo "  -w, --workflow PATH         Upload local workflow .json file/dir via scp (repeatable)"
         echo "  -o, --output DIR            Download $COMFYUI_DIR/output/ to DIR before shutting down"
         echo "  -t, --template ID           Override TEMPLATE_ID"
+        echo "      --image TAG             Override Docker image for create-template / update-template"
         echo ""
         echo "GPU presets: 5090 (default), 4090, 6000-mig, 6000-blackwell, 6000-workstation, 6000-maxq"
         return 0
@@ -59,6 +62,10 @@ function comfyui-pod
 
     if set -q _flag_template
         set TEMPLATE_ID "$_flag_template"
+    end
+
+    if set -q _flag_image
+        set IMAGE "$_flag_image"
     end
 
     if set -q _flag_disk
@@ -69,7 +76,7 @@ function comfyui-pod
         set VOLUME_DISK_GB "$_flag_disk"
     end
 
-    # --- subcommand: create-template -------------------------------------------
+    # --- subcommands: create-template / update-template ------------------------
     if test (count $argv) -gt 0
         if test "$argv[1]" = create-template
             set -l PUBKEY_FILE "$SSH_KEY.pub"
@@ -102,6 +109,22 @@ function comfyui-pod
                     echo "Update TEMPLATE_ID in comfyui-pod.fish to: $NEW_ID"
                 end
             end
+            return 0
+        end
+
+        if test "$argv[1]" = update-template
+            if test -z "$TEMPLATE_ID"
+                echo "Error: TEMPLATE_ID is not set (or pass -t/--template ID)."
+                return 1
+            end
+
+            runpodctl template update "$TEMPLATE_ID" --image "$IMAGE"
+            if test $status -ne 0
+                echo "Failed to update template $TEMPLATE_ID."
+                return 1
+            end
+
+            echo "Updated template $TEMPLATE_ID to $IMAGE."
             return 0
         end
 
