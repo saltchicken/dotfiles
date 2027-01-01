@@ -15,6 +15,15 @@ hl.window_rule({
 -- mpv: float and let it size to the media's native resolution.
 hl.window_rule({ match = { class = "^mpv$" }, float = true })
 
+hl.window_rule({
+	name = "mpv-alpha",
+	match = { class = "mpv-alpha" },
+	float = true,
+	no_blur = true,
+	no_shadow = true,
+	border_size = 0,
+})
+
 -- Gaming
 local gamingApps = "^(steam_app.*|gamescope)$"
 local gamingWorkspace = "name:gaming"

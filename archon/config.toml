@@ -3,16 +3,20 @@ debug = true
 completion_popover = true
 default_model = "swift"
 http_allow_private = true
+tool_history_tools = ["image_gen", "video_gen", "audio_gen", "tts"]
+# or using a [tool_groups] group:
+# tool_history_tools = ["@media"]
+
 read_roots = [
     "~/.local/share/archon",
     "~/ComfyUI-Installs",
     "~/ComfyUI-Shared",
-    "~/Pictures",
-    "~/Videos",
-    "~/Music",
     "~/.cache",
 ]
-write_roots = ["/tmp"]
+write_roots = [
+    "/tmp",
+    "~/.local/share/archon/output"
+]
 auto_approve = [
     "load_tools",
     "read_file",
@@ -32,6 +36,7 @@ auto_approve = [
     "git:blame",
     "git:branch",
     "cargo:check",
+    "cargo:fmt",
     "cargo:clippy",
     "cargo:test",
     "cargo:fmt_check",
@@ -44,11 +49,21 @@ auto_approve = [
     "image_gen:txt2img",
     "image_gen:img2img",
     "image_gen:edit",
+    "image_gen:inpaint",
+    "image_gen:outpaint",
     "image_gen:list_models",
+    "image_analyze:*",
+    "image_ops:background",
+    "image_ops:crop",
+    "segment:mask",
     "video_gen:txt2vid",
     "video_gen:img2vid",
     "video_gen:ref2vid",
     "video_gen:list_models",
+    "video_ops:info",
+    "video_ops:extract_frame",
+    "video_ops:retime",
+    "video_ops:trim",
     "audio_gen:cover",
     "audio_gen:txt2music",
     "audio_gen:transcribe",
@@ -94,7 +109,7 @@ allowed_dirs = ["kitty", "hypr", "fish", "nvim", "mpv", "archon", "noctalia"]
 repo_url = "saltchicken/dotfiles.git"
 
 [comfyui]
-server_url = "http://localhost:8188"
+server_url = "http://10.0.0.15:8188"
 allow_private = true
 video_poll_timeout_secs = 3600
 ref_unet_name = "minimax_h3/10Eros_Max_raw_v1.0_ref2va_int8.safetensors"
@@ -110,14 +125,14 @@ server_url = "http://10.0.0.15:8000"
 model = "Systran/faster-distil-whisper-small.en"
 language = "en"
 
-[knowledge.tools.image_gen]
-lookup_on_use = true
-
-[knowledge.tools.video_gen]
-lookup_on_use = true
-
-[knowledge.tools.audio_gen]
-lookup_on_use = true
+# [knowledge.tools.image_gen]
+# lookup_on_use = true
+#
+# [knowledge.tools.video_gen]
+# lookup_on_use = true
+#
+# [knowledge.tools.audio_gen]
+# lookup_on_use = true
 
 # [[models]]
 # name = "qwen-orcarouter-uncensored-local"

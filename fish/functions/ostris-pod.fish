@@ -3,6 +3,17 @@
 # Usage:
 #   ostris-pod <model> -p|--port PORT [-m|--model-dir PATH] [-d|--dataset DIR] [-g|--gpu GPU]
 #   ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR] [-m|--model-dir PATH] [-g|--gpu GPU]
+#   ostris-pod gpus [FILTER]
+#
+# GPU presets for -g/--gpu (or pass any exact RunPod GPU ID string):
+#   5090              NVIDIA GeForce RTX 5090
+#   4090              NVIDIA GeForce RTX 4090
+#   6000-mig          RTX PRO 6000 Blackwell MIG (auto-resolved from RunPod's live catalog; prefers 48GB)
+#   6000-mig-48       RTX PRO 6000 Blackwell MIG 48GB slice (auto-resolved)
+#   6000-mig-24       RTX PRO 6000 Blackwell MIG 24GB slice (auto-resolved)
+#   6000-blackwell    NVIDIA RTX PRO 6000 Blackwell Server Edition
+#   6000-workstation  NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+#   6000-maxq         NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition
 
 function ostris-pod
     set -l TEMPLATE_ID 0fqzfjy6f3
@@ -20,20 +31,139 @@ function ostris-pod
         echo "Usage:"
         echo "  UI mode:       ostris-pod <model> -p|--port PORT [-m|--model-dir PATH] [-d|--dataset DIR] [-g|--gpu GPU]"
         echo "  Headless mode: ostris-pod <model> -c|--config JOB.yaml [-d|--dataset DIR] [-o|--output DIR] [-m|--model-dir PATH] [-g|--gpu GPU]"
+        echo "  List GPUs:     ostris-pod gpus [FILTER]"
         echo ""
         echo "Options:"
         echo "  -m, --model-dir PATH   Local model file (.safetensors, skips zipping) or directory to send to $TOOLKIT_DIR/models/"
         echo "  -d, --dataset DIR      Local dataset directory to send to $TOOLKIT_DIR/datasets/"
-        echo "  -g, --gpu GPU          Override the default GPU for the model preset"
+        echo "  -g, --gpu GPU          GPU preset or exact RunPod GPU ID (overrides the model default)"
+        echo ""
+        echo "GPU presets: 5090, 4090, 6000-mig, 6000-mig-48, 6000-mig-24, 6000-blackwell, 6000-workstation, 6000-maxq"
         echo ""
         echo "Available models:"
         echo "  krea2                  RTX 5090 (requires HF_TOKEN unless -m/--model-dir is provided)"
         return 0
     end
 
+    # --- GPU catalog & preset resolution helpers ---------------------------------
+    set -l GPU_CATALOG_JSON ""
+
+    function _ostris_fetch_gpus --no-scope-shadowing
+        set GPU_CATALOG_JSON (curl -sf https://api.runpod.io/graphql \
+            -H 'Content-Type: application/json' \
+            -d '{"query":"{ gpuTypes { id displayName memoryInGb } }"}' | string collect)
+        if test $pipestatus[1] -ne 0; or test -z "$GPU_CATALOG_JSON"
+            echo "Error: failed to fetch live GPU catalog from RunPod." >&2
+            return 1
+        end
+        set -l gpu_count (printf '%s' "$GPU_CATALOG_JSON" | jq -r '(.data.gpuTypes // []) | length' 2>/dev/null)
+        if test -z "$gpu_count"; or test "$gpu_count" -eq 0
+            echo "Error: RunPod returned an empty or invalid GPU catalog." >&2
+            return 1
+        end
+        return 0
+    end
+
+    function _ostris_resolve_gpu --no-scope-shadowing
+        set -l choice "$argv[1]"
+        switch "$choice"
+            case 5090
+                set GPU_ID "NVIDIA GeForce RTX 5090"
+            case 4090
+                set GPU_ID "NVIDIA GeForce RTX 4090"
+            case 6000-blackwell 6000 blackwell
+                set GPU_ID "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+            case 6000-workstation
+                set GPU_ID "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"
+            case 6000-maxq
+                set GPU_ID "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+            case 6000-mig 6000-mig-48 6000-mig-24
+                _ostris_fetch_gpus
+                or return 1
+
+                set -l target_gb 48
+                set -l slice_re "48|2g"
+                set -l strict 0
+                if test "$choice" = 6000-mig-48
+                    set strict 1
+                else if test "$choice" = 6000-mig-24
+                    set target_gb 24
+                    set slice_re "24|1g"
+                    set strict 1
+                end
+
+                set -l matches (printf '%s' "$GPU_CATALOG_JSON" | jq -r \
+                    --argjson target_gb $target_gb \
+                    --arg slice_re "$slice_re" \
+                    --arg strict "$strict" '
+                    def lbl: ((.id // "") + " " + (.displayName // ""));
+                    [
+                        .data.gpuTypes[]?
+                        | select(lbl | test("6000"; "i"))
+                        | select(
+                            (lbl | test("mig"; "i"))
+                            or ((lbl | test("pro|blackwell"; "i")) and ((.memoryInGb // 0) > 0) and ((.memoryInGb // 0) < 96))
+                        )
+                    ] as $all
+                    | ($all | map(select((.memoryInGb == $target_gb) or (lbl | test($slice_re; "i"))))) as $pref
+                    | (if ($pref | length) > 0 then $pref
+                       elif $strict == "0" then $all
+                       else []
+                       end)[]
+                    | .id
+                ')
+
+                if test (count $matches) -eq 1
+                    set GPU_ID "$matches[1]"
+                    echo "Resolved '$choice' -> $GPU_ID"
+                else if test (count $matches) -gt 1
+                    echo "Error: '$choice' matched multiple RunPod GPU IDs. Pass one explicitly with -g:" >&2
+                    for m in $matches
+                        echo "  $m" >&2
+                    end
+                    return 1
+                else
+                    echo "Error: could not find a '$choice' GPU in RunPod's live catalog." >&2
+                    echo "Available 6000 / MIG / Blackwell GPUs on RunPod:" >&2
+                    printf '%s' "$GPU_CATALOG_JSON" | jq -r '
+                        .data.gpuTypes // []
+                        | map(select(((.id // "") + " " + (.displayName // "")) | test("6000|mig|blackwell"; "i")))
+                        | sort_by(.memoryInGb, .id)[]
+                        | "  \(.memoryInGb)GB\t\(.id)\t(\(.displayName))"
+                    ' >&2
+                    return 1
+                end
+            case '*'
+                set GPU_ID "$choice"
+        end
+        return 0
+    end
+
+    # --- subcommand: gpus --------------------------------------------------------
+    if test (count $argv) -gt 0; and test "$argv[1]" = gpus
+        _ostris_fetch_gpus
+        or begin
+            functions -e _ostris_fetch_gpus _ostris_resolve_gpu
+            return 1
+        end
+        set -l filter ""
+        if test (count $argv) -ge 2
+            set filter "$argv[2]"
+        end
+        printf '%s' "$GPU_CATALOG_JSON" | jq -r --arg filter "$filter" '
+            .data.gpuTypes // []
+            | map(select($filter == "" or (((.id // "") + " " + (.displayName // "")) | test($filter; "i"))))
+            | sort_by(.memoryInGb, .id)[]
+            | "\(.memoryInGb)GB\t\(.id)\t(\(.displayName))"
+        '
+        functions -e _ostris_fetch_gpus _ostris_resolve_gpu
+        return 0
+    end
+
     # --- select model preset -----------------------------------------------------
     if test (count $argv) -lt 1
         echo "Error: specify a model (e.g. 'ostris-pod krea2 -p 11437')."
+        functions -e _ostris_fetch_gpus _ostris_resolve_gpu
         return 1
     end
 
@@ -49,12 +179,18 @@ function ostris-pod
             #     set REQUIRE_HF_TOKEN 1
         case '*'
             echo "Error: unknown model '$MODEL'. Available models: krea2"
+            functions -e _ostris_fetch_gpus _ostris_resolve_gpu
             return 1
     end
 
     if set -q _flag_gpu
-        set GPU_ID "$_flag_gpu"
+        _ostris_resolve_gpu "$_flag_gpu"
+        or begin
+            functions -e _ostris_fetch_gpus _ostris_resolve_gpu
+            return 1
+        end
     end
+    functions -e _ostris_fetch_gpus _ostris_resolve_gpu
 
     # --- validate mode & inputs --------------------------------------------------
     if not set -q _flag_port; and not set -q _flag_config
@@ -110,6 +246,9 @@ function ostris-pod
 
     if test $pipestatus[1] -ne 0
         echo "Failed to create Pod."
+        if test -n "$POD_JSON"
+            echo "$POD_JSON"
+        end
         return 1
     end
 
